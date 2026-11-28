@@ -187,6 +187,7 @@ class Repository extends ChangeNotifier implements AdminData {
     int? minQty,
     int? parQty,
     int portion = 1,
+    int? cost,
   }) async {
     if (name.trim().isEmpty) throw SankoException('Unesite naziv artikla.');
     if (portion <= 0) {
@@ -210,6 +211,7 @@ class Repository extends ChangeNotifier implements AdminData {
         'min_qty': minQty,
         'par_qty': parQty,
         'portion': portion,
+        'cost': cost,
       });
       // Artikal dodan usred smjene ulazi odmah u nju, da ga konobar može primiti i prebrojati.
       final open = await txn.query('shifts', where: 'closed_at IS NULL');
@@ -223,6 +225,7 @@ class Repository extends ChangeNotifier implements AdminData {
           'sort_order': sortOrder,
           'opening_qty': initialQty,
           'portion': portion,
+          'cost': cost,
         });
       }
     });
@@ -246,9 +249,16 @@ class Repository extends ChangeNotifier implements AdminData {
         'min_qty': item.minQty,
         'par_qty': item.parQty,
         'portion': item.portion,
+        'cost': item.cost,
       },
       where: 'id = ?',
       whereArgs: [item.id],
+    );
+    // Nabavna cijena važi i za smjenu koja je još otvorena; zaključene ostaju kakve su.
+    await _db.rawUpdate(
+      'UPDATE shift_lines SET cost = ? WHERE item_id = ? '
+      'AND shift_id IN (SELECT id FROM shifts WHERE closed_at IS NULL)',
+      [item.cost, item.id],
     );
     notifyListeners();
   }
@@ -310,8 +320,8 @@ class Repository extends ChangeNotifier implements AdminData {
       await txn.rawInsert(
         '''
         INSERT INTO shift_lines
-          (shift_id, item_id, item_name, kind, price, sort_order, portion, opening_qty)
-        SELECT ?, i.id, i.name, i.kind, i.price, i.sort_order, i.portion,
+          (shift_id, item_id, item_name, kind, price, sort_order, portion, cost, opening_qty)
+        SELECT ?, i.id, i.name, i.kind, i.price, i.sort_order, i.portion, i.cost,
           COALESCE(
             (SELECT l.closing_qty
              FROM shift_lines l JOIN shifts s ON s.id = l.shift_id
@@ -533,6 +543,12 @@ class Repository extends ChangeNotifier implements AdminData {
           workerName: r['worker_name'] as String,
           sank: o.sank,
           expenses: o.expenses,
+          purchase: o.purchase,
+          sankWithCost: o.lines.fold(
+            0,
+            (sum, l) => sum + (l.purchase == null ? 0 : l.amount ?? 0),
+          ),
+          missingCost: o.missingCost.length,
           kitchen: r['kitchen'] as int?,
           cash: r['cash'] as int?,
           card: r['card'] as int?,
@@ -572,7 +588,7 @@ class Repository extends ChangeNotifier implements AdminData {
     final rows = await _db.rawQuery(
       '''
       SELECT l.item_id, l.item_name, l.kind, l.price, l.sort_order, l.portion,
-        l.opening_qty, l.closing_qty,
+        l.cost, l.opening_qty, l.closing_qty,
         s.business_date, s.id AS shift_id, s.seq, w.name AS worker_name,
         (SELECT COALESCE(SUM(rl.qty), 0)
          FROM receipt_lines rl JOIN receipts r ON r.id = rl.receipt_id
@@ -599,6 +615,8 @@ class Repository extends ChangeNotifier implements AdminData {
           workerName: r['worker_name'] as String,
           received: r['received'] as int,
           price: r['price'] as int,
+          cost: r['cost'] as int?,
+          portion: r['portion'] as int,
           consumed: ObracunLine.forShift(
             itemId: r['item_id'] as String,
             name: r['item_name'] as String,
@@ -983,6 +1001,7 @@ class Repository extends ChangeNotifier implements AdminData {
             received: r['received'] as int,
             closing: r['closing_qty'] as int?,
             portion: r['portion'] as int,
+            cost: r['cost'] as int?,
           ),
       ],
       expenses: spent.first['n'] as int,
@@ -1017,6 +1036,7 @@ class Repository extends ChangeNotifier implements AdminData {
         initialQty: i.initialQty,
         imageId: i.imageId,
         portion: i.portion,
+        cost: i.cost,
       );
     }
   }

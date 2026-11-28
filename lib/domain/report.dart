@@ -16,6 +16,9 @@ class ShiftSummary {
     this.card,
     this.closedByAdmin = false,
     this.anomalies = const [],
+    this.purchase = 0,
+    this.sankWithCost = 0,
+    this.missingCost = 0,
   });
 
   /// Red iz admin_shift_summaries.
@@ -31,6 +34,9 @@ class ShiftSummary {
     cash: j['cash'] as int?,
     card: j['card'] as int?,
     closedByAdmin: j['closed_by_admin'] as bool? ?? false,
+    purchase: (j['purchase'] as num? ?? 0).toInt(),
+    sankWithCost: (j['sank_with_cost'] as num? ?? 0).toInt(),
+    missingCost: (j['missing_cost'] as num? ?? 0).toInt(),
     anomalies: [
       for (final a in j['anomalies'] as List? ?? const [])
         a['item_name'] as String,
@@ -55,6 +61,18 @@ class ShiftSummary {
 
   /// Artikli kod kojih je prebrojano više nego što je moglo biti.
   final List<String> anomalies;
+
+  /// Nabavna vrijednost prodanog, za artikle sa nabavnom cijenom.
+  final int purchase;
+
+  /// Prodajna vrijednost artikala koji imaju nabavnu cijenu.
+  final int sankWithCost;
+
+  /// Broj prodanih artikala bez nabavne cijene.
+  final int missingCost;
+
+  /// Zarada šanka: prodajna minus nabavna, za artikle sa nabavnom cijenom.
+  int get profit => sankWithCost - purchase;
 
   /// Promet: šank i kuhinja.
   int get revenue => sank + (kitchen ?? 0);
@@ -113,12 +131,18 @@ class ItemRevenue {
     required this.name,
     required this.qty,
     required this.amount,
+    this.purchase,
   });
 
   final String itemId;
   final String name;
   final int qty;
   final int amount;
+
+  /// Nabavna vrijednost prodanog; null ako u nekoj smjeni artikal nije imao nabavnu cijenu.
+  final int? purchase;
+
+  int? get profit => purchase == null ? null : amount - purchase!;
 }
 
 /// Pregled jednog mjeseca, sa poređenjem sa prethodnim.
@@ -149,6 +173,17 @@ class MonthReport {
   int get kitchen => _sum(shifts.map((s) => s.kitchen ?? 0));
   int get expenses => _sum(shifts.map((s) => s.expenses));
   int get previousRevenue => _sum(previous.map((s) => s.revenue));
+
+  /// Zarada šanka u mjesecu: prodajna minus nabavna, za artikle sa nabavnom cijenom.
+  int get profit => _sum(shifts.map((s) => s.profit));
+  int get purchase => _sum(shifts.map((s) => s.purchase));
+  int get sankWithCost => _sum(shifts.map((s) => s.sankWithCost));
+
+  /// Ima li u mjesecu ijedan artikal sa nabavnom cijenom.
+  bool get hasCosts => sankWithCost > 0 || purchase > 0;
+
+  /// Smjene u kojima je prodan bar jedan artikal bez nabavne cijene.
+  bool get missingCost => shifts.any((s) => s.missingCost > 0);
 
   /// Zbir razlika predaje; minus je ukupni manjak.
   int get difference => _sum(shifts.map((s) => s.difference ?? 0));
@@ -214,6 +249,11 @@ class MonthReport {
         name: l.itemName,
         qty: (prev?.qty ?? 0) + l.consumed,
         amount: (prev?.amount ?? 0) + l.consumed * l.price,
+        purchase: prev != null && prev.purchase == null && prev.qty != 0
+            ? null
+            : l.purchase == null && l.consumed != 0
+            ? null
+            : (prev?.purchase ?? 0) + (l.purchase ?? 0),
       );
     }
     return byItem.values.where((i) => i.qty > 0).toList()..sort(

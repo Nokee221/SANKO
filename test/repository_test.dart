@@ -84,6 +84,71 @@ void main() {
     expect(o.sank, 5 * 350 + 40 * 250 + 56 * 350);
   });
 
+  test(
+    'zarada je prodajna minus nabavna; kafa se nabavlja po kilogramu',
+    () async {
+      final items = {for (final i in await repo.items()) i.name: i};
+      Item withCost(Item i, int? cost) => Item(
+        id: i.id,
+        name: i.name,
+        kind: i.kind,
+        price: i.price,
+        initialQty: i.initialQty,
+        portion: i.portion,
+        cost: cost,
+      );
+      // KOLA 1,20 KM komad, KAFA 40 KM kilogram; ĐUS bez nabavne cijene.
+      await repo.updateItem(withCost(items['KOLA']!, 120));
+      await repo.updateItem(withCost(items['KAFA']!, 4000));
+      final amra = (await repo.workerByPin('1111'))!;
+      final shift = await repo.startShift(amra.id);
+      await repo.setSoldQty(shift.id, items['KOLA']!.id, 5);
+      await repo.setSoldQty(shift.id, items['KAFA']!.id, 40);
+      await repo.setSoldQty(shift.id, items['ĐUS']!.id, 2);
+
+      var o = await repo.obracunForShift(shift.id);
+      expect(line(o, 'KOLA').purchase, 5 * 120);
+      expect(line(o, 'KOLA').profit, 5 * 350 - 5 * 120);
+      // Porcija 20 g od kafe po 40 KM/kg košta 0,80 KM.
+      expect(line(o, 'KAFA').purchase, 40 * 80);
+      expect(line(o, 'KAFA').profit, 40 * 250 - 40 * 80);
+      expect(line(o, 'ĐUS').profit, isNull);
+      expect(o.purchase, 600 + 3200);
+      expect(o.profit, (1750 - 600) + (10000 - 3200));
+      expect(o.missingCost.map((l) => l.name), ['ĐUS']);
+
+      // Nabavna cijena upisana usred smjene važi i za tu smjenu.
+      await repo.updateItem(withCost(items['ĐUS']!, 150));
+      o = await repo.obracunForShift(shift.id);
+      expect(line(o, 'ĐUS').profit, 2 * 350 - 2 * 150);
+      expect(o.missingCost, isEmpty);
+
+      await repo.setSoldQty(shift.id, items['ĐUS']!.id, 2);
+      await repo.closeShift(shift.id);
+
+      // Poskupljenje nabave ne mijenja zaključenu smjenu.
+      await repo.updateItem(withCost(items['KOLA']!, 200));
+      o = await repo.obracunForShift(shift.id);
+      expect(line(o, 'KOLA').purchase, 5 * 120);
+
+      final summary = (await repo.shiftSummaries(
+        DateTime(2025, 7, 30),
+        DateTime(2025, 7, 30),
+      )).single;
+      expect(summary.purchase, 600 + 3200 + 300);
+      expect(summary.profit, o.profit);
+      expect(summary.missingCost, 0);
+      final stats = await repo.statLines(
+        DateTime(2025, 7, 30),
+        DateTime(2025, 7, 30),
+      );
+      expect(
+        stats.firstWhere((l) => l.itemName == 'KAFA').purchase,
+        40 * 80,
+      );
+    },
+  );
+
   test('obračun smjene odgovara primjeru iz knjige šanka', () async {
     final ids = await itemIds();
     final amra = (await repo.workerByPin('1111'))!;

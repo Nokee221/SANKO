@@ -55,6 +55,7 @@ class Item {
     this.minQty,
     this.parQty,
     this.portion = 1,
+    this.cost,
   });
 
   final String id;
@@ -63,6 +64,9 @@ class Item {
 
   /// Grama po porciji kod artikla koji se vodi u gramima (kafa: npr. 20); inače 1.
   final int portion;
+
+  /// Nabavna cijena u feninzima: komada, a kod kafe u gramima 1 kg; null ako nije upisana.
+  final int? cost;
 
   /// Zaliha na kojoj artikal ide na listu za narudžbu; null znači da se ne prati.
   final int? minQty;
@@ -92,6 +96,7 @@ class Item {
     minQty: r['min_qty'] as int?,
     parQty: r['par_qty'] as int?,
     portion: r['portion'] as int? ?? 1,
+    cost: r['cost'] as int?,
   );
 
   factory Item.fromRow(Map<String, Object?> r) => Item(
@@ -106,6 +111,7 @@ class Item {
     minQty: r['min_qty'] as int?,
     parQty: r['par_qty'] as int?,
     portion: r['portion'] as int? ?? 1,
+    cost: r['cost'] as int?,
   );
 }
 
@@ -210,6 +216,7 @@ class NewItem {
     this.initialQty = 0,
     this.imageId,
     this.portion = 1,
+    this.cost,
   });
 
   final String name;
@@ -218,6 +225,7 @@ class NewItem {
   final int initialQty;
   final String? imageId;
   final int portion;
+  final int? cost;
 }
 
 /// Slika iz zajedničkog kataloga.

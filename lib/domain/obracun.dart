@@ -1,5 +1,19 @@
 import '../data/models.dart';
 
+/// Nabavna vrijednost [consumed] prodanih, u feninzima; null bez nabavne cijene.
+/// Artikal na komad: [cost] je cijena komada. Kafa u gramima: [cost] je cijena 1 kg,
+/// a porcija ima [portion] grama.
+int? purchaseOf({
+  required int consumed,
+  required ItemKind kind,
+  required int portion,
+  required int? cost,
+}) {
+  if (cost == null) return null;
+  if (kind == ItemKind.counter) return (consumed * portion * cost / 1000).round();
+  return consumed * cost;
+}
+
 /// Jedan red obračuna, kao red u knjizi šanka.
 class ObracunLine {
   const ObracunLine({
@@ -13,6 +27,8 @@ class ObracunLine {
     required this.consumed,
     required this.amount,
     this.portion = 1,
+    this.cost,
+    this.purchase,
   });
 
   /// Red za jednu smjenu. Dok stanje nije uneseno, utrošeno i iznos su null.
@@ -25,6 +41,7 @@ class ObracunLine {
     required int received,
     required int? closing,
     int portion = 1,
+    int? cost,
   }) {
     // Kafa se vodi u gramima: prodane porcije su potrošeni grami kroz gramažu porcije.
     final consumed = closing == null
@@ -41,6 +58,10 @@ class ObracunLine {
       consumed: consumed,
       amount: consumed == null ? null : consumed * price,
       portion: portion,
+      cost: cost,
+      purchase: consumed == null
+          ? null
+          : purchaseOf(consumed: consumed, kind: kind, portion: portion, cost: cost),
     );
   }
 
@@ -58,6 +79,15 @@ class ObracunLine {
   final int? closing;
   final int? consumed;
   final int? amount;
+
+  /// Nabavna cijena: komada, a kod kafe u gramima 1 kg; null kad je gazda nije upisao.
+  final int? cost;
+
+  /// Nabavna vrijednost prodanog; null dok stanje nije uneseno ili bez nabavne cijene.
+  final int? purchase;
+
+  /// Zarada na artiklu: prodajna minus nabavna vrijednost prodanog.
+  int? get profit => amount == null || purchase == null ? null : amount! - purchase!;
 
   int get total => opening + received;
 
@@ -93,6 +123,21 @@ class Obracun {
   bool get isComplete => lines.every((l) => l.closing != null);
 
   int get sank => lines.fold(0, (sum, l) => sum + (l.amount ?? 0));
+
+  /// Nabavna vrijednost prodanog, za artikle koji imaju nabavnu cijenu.
+  int get purchase => lines.fold(0, (sum, l) => sum + (l.purchase ?? 0));
+
+  /// Zarada šanka: prodajna minus nabavna vrijednost, samo za artikle sa nabavnom cijenom.
+  int get profit => lines.fold(0, (sum, l) => sum + (l.profit ?? 0));
+
+  /// Prodani artikli bez nabavne cijene; njihova zarada nije poznata.
+  List<ObracunLine> get missingCost => [
+    for (final l in lines)
+      if (l.cost == null && (l.consumed ?? 0) != 0) l,
+  ];
+
+  /// Ima li ijedan artikal nabavnu cijenu; bez nje se zarada ne prikazuje.
+  bool get hasCosts => lines.any((l) => l.cost != null);
 
   /// Za predati: šank i kuhinja, umanjeno za rashod.
   int get total => sank + kitchen - expenses;
@@ -144,6 +189,8 @@ class Obracun {
           consumed: sum(prev.consumed, l.consumed),
           amount: sum(prev.amount, l.amount),
           portion: l.portion,
+          cost: l.cost ?? prev.cost,
+          purchase: sum(prev.purchase, l.purchase),
         );
       }
     }

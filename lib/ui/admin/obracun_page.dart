@@ -323,6 +323,7 @@ class _ObracunPageState extends State<ObracunPage> {
                           ),
                           if (obracun.handedOver != null)
                             _HandoverStat(obracun: obracun),
+                          if (obracun.hasCosts) _ProfitStat(obracun: obracun),
                         ],
                       );
                       final expenses = _Expenses(
@@ -1066,6 +1067,76 @@ class _Stat extends StatelessWidget {
   }
 }
 
+/// Zarada šanka: prodajna minus nabavna vrijednost prodanog, za artikle sa nabavnom cijenom.
+class _ProfitStat extends StatelessWidget {
+  const _ProfitStat({required this.obracun, this.wide = false});
+
+  final Obracun obracun;
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context) {
+    final missing = obracun.missingCost;
+    final note = missing.isEmpty
+        ? 'nabavna ${fmtKm(obracun.purchase)}'
+        : 'bez nabavne cijene: ${missing.map((l) => l.name).join(', ')}';
+    return Tooltip(
+      message: 'Prodano po prodajnoj minus prodano po nabavnoj cijeni.\n'
+          'Nabavna vrijednost prodanog: ${fmtKm(obracun.purchase)}',
+      child: Container(
+        width: wide ? double.infinity : 208,
+        height: wide ? null : 116,
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: SankoColors.profit.withValues(alpha: 0.5)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Zarada šanka',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: SankoColors.profit,
+              ),
+            ),
+            if (wide) const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.bottomLeft,
+              child: Text(
+                fmtKm(obracun.profit),
+                style: const TextStyle(
+                  fontSize: 28,
+                  height: 1.1,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -1,
+                  fontFeatures: tabularFigures,
+                  color: SankoColors.ink,
+                ),
+              ),
+            ),
+            Text(
+              note,
+              maxLines: wide ? 3 : 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: missing.isEmpty ? SankoColors.muted : SankoColors.warnText,
+                fontWeight: missing.isEmpty ? FontWeight.w500 : FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Tabela kao u knjizi šanka; na širokom ekranu se dijeli u dvije kolone.
 /// Predano gotovinom i karticama, i razlika prema za predati.
 class _HandoverStat extends StatelessWidget {
@@ -1469,6 +1540,8 @@ class _ObracunTables extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Kolona zarade samo kad bar jedan artikal ima nabavnu cijenu.
+    final profit = lines.any((l) => l.cost != null);
     if (isCompact(context)) {
       return _ObracunCards(
         lines: lines,
@@ -1489,6 +1562,7 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: 1,
                 expected: expected,
                 perShift: perShift,
+                profit: profit,
               ),
             ),
           );
@@ -1504,6 +1578,7 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: 1,
                 expected: expected,
                 perShift: perShift,
+                profit: profit,
               ),
             ),
           );
@@ -1518,6 +1593,7 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: 1,
                 expected: expected,
                 perShift: perShift,
+                profit: profit,
               ),
             ),
             const SizedBox(width: 16),
@@ -1527,6 +1603,7 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: half + 1,
                 expected: expected,
                 perShift: perShift,
+                profit: profit,
               ),
             ),
           ],
@@ -1542,12 +1619,16 @@ class _ObracunTable extends StatelessWidget {
     required this.firstNumber,
     required this.expected,
     required this.perShift,
+    this.profit = false,
   });
 
   final List<ObracunLine> lines;
   final int firstNumber;
   final Map<String, double> expected;
   final bool perShift;
+
+  /// Prikazuje kolonu zarade (prodajna minus nabavna vrijednost prodanog).
+  final bool profit;
 
   @override
   Widget build(BuildContext context) {
@@ -1591,6 +1672,7 @@ class _ObracunTable extends StatelessWidget {
           6: FlexColumnWidth(),
           7: FlexColumnWidth(0.9),
           8: FlexColumnWidth(1.2),
+          9: FlexColumnWidth(1.2),
         },
         children: [
           TableRow(
@@ -1605,6 +1687,7 @@ class _ObracunTable extends StatelessWidget {
               cell('Ostatak', style: header),
               cell('Cijena', style: header),
               cell('Iznos', style: header),
+              if (profit) cell('Zarada', style: header),
             ],
           ),
           for (final (i, l) in lines.indexed)
@@ -1650,6 +1733,21 @@ class _ObracunTable extends StatelessWidget {
                   l.amount == null || l.amount == 0 ? '–' : fmtMoney(l.amount!),
                   style: number.copyWith(fontWeight: FontWeight.w700),
                 ),
+                if (profit)
+                  Tooltip(
+                    message: l.cost == null
+                        ? 'Nema nabavne cijene'
+                        : 'Nabavna vrijednost ${l.purchase == null ? '–' : fmtKm(l.purchase!)}',
+                    child: cell(
+                      l.profit == null || l.consumed == 0
+                          ? '–'
+                          : fmtMoney(l.profit!),
+                      style: number.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: SankoColors.profit,
+                      ),
+                    ),
+                  ),
               ],
             ),
         ],
@@ -1864,6 +1962,10 @@ class _CompactSummary extends StatelessWidget {
             ],
           ),
         ),
+        if (obracun.hasCosts) ...[
+          const SizedBox(height: 10),
+          _ProfitStat(obracun: obracun, wide: true),
+        ],
         if (difference != null) ...[
           const SizedBox(height: 10),
           Container(

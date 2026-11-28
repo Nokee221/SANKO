@@ -336,6 +336,15 @@ class _Kpis extends StatelessWidget {
           value: fmtKm(r.sank),
           note: 'kuhinja ${fmtKm(r.kitchen)}',
         ),
+        if (r.hasCosts)
+          _Kpi(
+            width: half,
+            label: 'Zarada šanka',
+            value: fmtKm(r.profit),
+            note: r.missingCost
+                ? 'neki artikli nemaju nabavnu cijenu'
+                : 'nabavna ${fmtKm(r.purchase)}',
+          ),
         _Kpi(
           width: half,
           label: 'Rashod',
@@ -804,6 +813,24 @@ class _TopItems extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (shown.any((i) => i.profit != null))
+                    SizedBox(
+                      width: 130,
+                      child: Tooltip(
+                        message: 'Zarada: prodajna minus nabavna vrijednost',
+                        child: Text(
+                          item.profit == null
+                              ? '–'
+                              : '+${fmtKm(item.profit!)}',
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                            color: SankoColors.profit,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: tabularFigures,
+                          ),
+                        ),
+                      ),
+                    ),
                   SizedBox(
                     width: 60,
                     child: Text(

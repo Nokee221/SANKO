@@ -1,4 +1,5 @@
 import '../data/models.dart';
+import 'obracun.dart';
 
 /// Utrošeno i primljeno jednog artikla u jednoj zaključenoj smjeni.
 class StatLine {
@@ -14,6 +15,8 @@ class StatLine {
     required this.consumed,
     required this.received,
     this.price = 0,
+    this.cost,
+    this.portion = 1,
   });
 
   /// Red iz admin_stat_lines.
@@ -30,6 +33,8 @@ class StatLine {
     received: j['received'] as int,
     // Starija baza ne vraća cijenu; tada promet po artiklu nije poznat.
     price: j['price'] as int? ?? 0,
+    cost: j['cost'] as int?,
+    portion: j['portion'] as int? ?? 1,
   );
 
   final String itemId;
@@ -45,6 +50,16 @@ class StatLine {
 
   /// Cijena u smjeni, u feninzima.
   final int price;
+
+  /// Nabavna cijena u smjeni (komad, a kafa 1 kg); null bez nje.
+  final int? cost;
+
+  /// Grama po porciji kod kafe u gramima; inače 1.
+  final int portion;
+
+  /// Nabavna vrijednost prodanog; null bez nabavne cijene.
+  int? get purchase =>
+      purchaseOf(consumed: consumed, kind: kind, portion: portion, cost: cost);
 }
 
 /// Koliko smjena istorije treba prije nego što se prosjek uzme kao mjerilo.

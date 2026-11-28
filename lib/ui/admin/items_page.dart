@@ -246,6 +246,9 @@ class _ItemDialogState extends State<_ItemDialog> {
   late final _price = TextEditingController(
     text: widget.item == null ? '' : fmtMoney(widget.item!.price),
   );
+  late final _cost = TextEditingController(
+    text: widget.item?.cost == null ? '' : fmtMoney(widget.item!.cost!),
+  );
   late final _qty = TextEditingController(
     text: '${widget.item?.initialQty ?? ''}',
   );
@@ -274,6 +277,7 @@ class _ItemDialogState extends State<_ItemDialog> {
   void dispose() {
     _name.dispose();
     _price.dispose();
+    _cost.dispose();
     _qty.dispose();
     _min.dispose();
     _par.dispose();
@@ -285,6 +289,12 @@ class _ItemDialogState extends State<_ItemDialog> {
     final price = parseMoney(_price.text);
     if (price == null) {
       showError(context, 'Cijena nije ispravna. Primjer: 3,50');
+      return;
+    }
+    // Nabavna cijena nije obavezna; bez nje se zarada artikla ne računa.
+    final cost = _cost.text.trim().isEmpty ? null : parseMoney(_cost.text);
+    if (_cost.text.trim().isNotEmpty && cost == null) {
+      showError(context, 'Nabavna cijena nije ispravna. Primjer: 1,20');
       return;
     }
     final qty = int.tryParse(_qty.text.trim().isEmpty ? '0' : _qty.text.trim());
@@ -326,6 +336,7 @@ class _ItemDialogState extends State<_ItemDialog> {
               minQty: min,
               parQty: par,
               portion: portion,
+              cost: cost,
             )
           : data.updateItem(
               Item(
@@ -338,10 +349,29 @@ class _ItemDialogState extends State<_ItemDialog> {
                 minQty: min,
                 parQty: par,
                 portion: portion,
+                cost: cost,
               ),
             ),
     );
     if (saved && mounted) Navigator.pop(context);
+  }
+
+  /// Zarada po komadu ili porciji dok gazda kuca cijene.
+  String _marginText(bool counter) {
+    final price = parseMoney(_price.text);
+    final cost = parseMoney(_cost.text);
+    if (_cost.text.trim().isEmpty) {
+      return 'Nije obavezno; bez nje se zarada artikla ne računa.';
+    }
+    if (price == null || cost == null) return 'Primjer: 1,20';
+    final portion = counter ? int.tryParse(_portion.text.trim()) : 1;
+    if (portion == null || portion <= 0) return 'Unesite gramažu porcije.';
+    final unitCost = counter ? (cost * portion / 1000).round() : cost;
+    final margin = price - unitCost;
+    final pct = price == 0 ? 0 : (margin * 100 / price).round();
+    final per = counter ? 'porciji' : 'komadu';
+    return '${counter ? 'Porcija košta ${fmtKm(unitCost)}. ' : ''}'
+        'Zarada po $per: ${fmtKm(margin)} ($pct %)';
   }
 
   @override
@@ -389,10 +419,27 @@ class _ItemDialogState extends State<_ItemDialog> {
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              decoration: const InputDecoration(
-                labelText: 'Cijena',
+              decoration: InputDecoration(
+                labelText: counter ? 'Prodajna cijena porcije' : 'Prodajna cijena',
                 suffixText: 'KM',
               ),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _cost,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: counter
+                    ? 'Nabavna cijena za 1 kg'
+                    : 'Nabavna cijena komada',
+                suffixText: 'KM',
+                helperMaxLines: 3,
+                helperText: _marginText(counter),
+              ),
+              onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 8),
             TextField(
@@ -414,6 +461,7 @@ class _ItemDialogState extends State<_ItemDialog> {
               const SizedBox(height: 8),
               TextField(
                 controller: _portion,
+                onChanged: (_) => setState(() {}),
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: const InputDecoration(

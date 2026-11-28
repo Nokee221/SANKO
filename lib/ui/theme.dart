@@ -17,6 +17,10 @@ abstract final class SankoColors {
   /// Stanja slanja na tamnoj podlozi.
   static const ok = Color(0xFF6FCF97);
   static const waiting = Color(0xFFF2B84B);
+
+  /// Zarada (prodajna minus nabavna) i upozorenje u tekstu na bijeloj podlozi.
+  static const profit = Color(0xFF1E7A4C);
+  static const warnText = Color(0xFF9A6200);
   static const failed = Color(0xFFFF8A80);
 }
 

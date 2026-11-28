@@ -230,6 +230,7 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
     int? minQty,
     int? parQty,
     int portion = 1,
+    int? cost,
   }) {
     if (name.trim().isEmpty) throw SankoException('Unesite naziv artikla.');
     return _write(
@@ -244,6 +245,7 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
         'min_qty': ?minQty,
         'par_qty': ?parQty,
         'portion': portion,
+        'cost': ?cost,
       }),
     );
   }
@@ -265,6 +267,7 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
             'initial_qty': i.initialQty,
             'image_id': i.imageId,
             'portion': i.portion,
+            'cost': ?i.cost,
           },
       ]),
     );
@@ -287,6 +290,7 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
             'min_qty': item.minQty,
             'par_qty': item.parQty,
             'portion': item.portion,
+            'cost': item.cost,
           })
           .eq('id', item.id),
     );
@@ -371,6 +375,7 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
             closing: l['closing_qty'] as int?,
             // Kafa se vodi u gramima; bez gramaže bi se svaki gram računao kao porcija.
             portion: l['portion'] as int? ?? 1,
+            cost: l['cost'] as int?,
           ),
       ],
       expenses: spent.fold(0, (sum, e) => sum + e.amount),

@@ -39,6 +39,7 @@ abstract interface class AdminData implements Listenable {
     int? minQty,
     int? parQty,
     int portion,
+    int? cost,
   });
 
   /// Upisuje više artikala odjednom, redom iza postojećih; npr. uvoz iz Excela.

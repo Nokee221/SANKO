@@ -452,6 +452,38 @@ void main() {
   );
 
   test(
+    'smjenu koju gazda zaključi, drugi radnik na drugom telefonu može zamijeniti',
+    () async {
+      final phoneA = await newPhone();
+      final shift = await phoneA.sync.startShift(await phoneA.sync.login('1111'));
+      final lines = (await phoneA.repo.obracunForShift(shift.id)).lines;
+      await phoneA.sync.pushNow();
+
+      // Dok je Amrina smjena otvorena, Bakir na drugom telefonu ne može početi.
+      final phoneB = await newPhone();
+      final bakir = await phoneB.sync.login('2222');
+      await expectLater(
+        phoneB.sync.startShift(bakir),
+        throwsA(isA<Exception>()),
+      );
+
+      // Gazda zaključuje Amrinu smjenu s desktopa; Bakir sada počinje.
+      await server.adminCloseShift(shift.id, {
+        for (final l in lines) l.itemId: l.name == 'KAFA' ? 148700 : 70,
+      });
+      final next = await phoneB.sync.startShift(bakir);
+      expect(next.seq, 2);
+      expect(next.workerId, bakir.id);
+      expect(line(await phoneB.repo.obracunForShift(next.id), 'KOLA').opening, 70,
+          reason: 'počinje od stanja koje je gazda upisao');
+
+      // Amrin telefon pri sljedećem osvježavanju zna da je smjena zaključena.
+      expect(await phoneA.sync.refresh(), isNull);
+      expect(await phoneA.repo.openShift(), isNull);
+    },
+  );
+
+  test(
     'tuđa smjena sa neposlanim unosima ostaje dok se njen radnik ne prijavi',
     () async {
       final phone = await newPhone();
