@@ -31,8 +31,10 @@ pretplate vodi superadmin. Šta aplikacija radi, za prezentaciju kupcima: `docs/
    `supabase/postavi_superadmina.sql` sa njegovim e-mailom.
 3. Postaviti serversku funkciju `create-owner` (Edge Functions → Deploy a new function).
 4. Po želji ubaciti katalog slika: `python tool/slike_u_sql.py`, pa pokrenuti `supabase/slike.sql`.
-   Slike za artikle iz Excel tabele kafića skida `python tool/skini_slike.py "tabela.xlsx"`
-   (treba `pip install openpyxl Pillow requests`); ona na kraju sama napravi `supabase/slike.sql`.
+   Ikonice iz paketa (folder sa `manifest.json` i `artikli/*.png`) ujednači i ubaci
+   `python tool/ikone_artikala.py "folder_paketa"` (treba `pip install Pillow`); ona na kraju sama
+   napravi `supabase/slike.sql`. Fotografije za artikle iz Excel tabele kafića skida
+   `python tool/skini_slike.py "tabela.xlsx"` (treba `pip install openpyxl Pillow requests`).
 5. Upisati adresu projekta i objavljeni ključ u `lib/config.dart`.
 6. Po želji podesiti Telegram obavještenja (ispod).
 
@@ -59,6 +61,6 @@ ponovno testiranje od nule.
 ## Licence
 
 Font Manrope: SIL Open Font License 1.1 (`assets/fonts/OFL.txt`).
-Ikone na probnim slikama artikala: Material Icons, Apache License 2.0.
-Fotografije artikala: Creative Commons i javno dobro, preko Openverse; autor i licenca svake
-slike su u `supabase/slike/IZVORI.md`.
+Slike artikala: ilustrativne ikonice iz paketa KORZO (ne fotografije pakovanja proizvođača),
+dorađene skriptom `tool/ikone_artikala.py`. Fotografije koje doda `tool/skini_slike.py` su pod
+Creative Commons ili u javnom dobru; autor i licenca svake su tada u `supabase/slike/IZVORI.md`.
