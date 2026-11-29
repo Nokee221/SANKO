@@ -241,6 +241,24 @@ class _ItemDialog extends StatefulWidget {
   State<_ItemDialog> createState() => _ItemDialogState();
 }
 
+/// Vrsta artikla u formi: na komad, kafa u gramima ili točeno piće u mililitrima.
+enum _Type {
+  komadi(ItemKind.stock, ItemUnit.g),
+  grami(ItemKind.counter, ItemUnit.g),
+  toceno(ItemKind.counter, ItemUnit.ml);
+
+  const _Type(this.kind, this.unit);
+
+  final ItemKind kind;
+  final ItemUnit unit;
+
+  static _Type of(Item? item) => item == null || item.kind == ItemKind.stock
+      ? komadi
+      : item.unit == ItemUnit.ml
+      ? toceno
+      : grami;
+}
+
 class _ItemDialogState extends State<_ItemDialog> {
   late final _name = TextEditingController(text: widget.item?.name);
   late final _price = TextEditingController(
@@ -249,17 +267,31 @@ class _ItemDialogState extends State<_ItemDialog> {
   late final _cost = TextEditingController(
     text: widget.item?.cost == null ? '' : fmtMoney(widget.item!.cost!),
   );
+  late _Type _type = _Type.of(widget.item);
+
+  /// Točeno piće se upisuje u litrima ("0,03"), a vodi u mililitrima.
+  bool get _liters => _type == _Type.toceno;
+
   late final _qty = TextEditingController(
-    text: '${widget.item?.initialQty ?? ''}',
+    text: widget.item == null
+        ? ''
+        : _liters
+        ? litersText(widget.item!.initialQty)
+        : '${widget.item!.initialQty}',
   );
   late final _min = TextEditingController(text: '${widget.item?.minQty ?? ''}');
   late final _par = TextEditingController(text: '${widget.item?.parQty ?? ''}');
+  // Novi artikal nema porciju; polje se tada pravi tek kad gazda izabere vrstu.
   late final _portion = TextEditingController(
-    text: widget.item?.kind == ItemKind.counter
-        ? '${widget.item!.portion}'
-        : '',
+    text: widget.item == null || _type == _Type.komadi
+        ? ''
+        : _liters
+        ? litersText(widget.item!.portion)
+        : '${widget.item!.portion}',
   );
-  late ItemKind _kind = widget.item?.kind ?? ItemKind.stock;
+  late final _pack = TextEditingController(
+    text: widget.item?.pack == null ? '' : litersText(widget.item!.pack!),
+  );
   late String? _imageId = widget.item?.imageId;
 
   // Dok gazda sam ne izabere sliku, nudi se ona čiji naziv odgovara nazivu artikla.
@@ -282,7 +314,30 @@ class _ItemDialogState extends State<_ItemDialog> {
     _min.dispose();
     _par.dispose();
     _portion.dispose();
+    _pack.dispose();
     super.dispose();
+  }
+
+  /// Količina porcije u gramima ili mililitrima; null ako nije ispravna.
+  int? get _portionQty {
+    if (_type == _Type.komadi) return 1;
+    final v = _liters
+        ? parseLiters(_portion.text)
+        : int.tryParse(_portion.text.trim());
+    return v == null || v <= 0 ? null : v;
+  }
+
+  /// Iz flaše od [pack] mililitara izađe ovoliko porcija; tekst za pomoć ispod polja.
+  String _packHelp() {
+    final pack = parseLiters(_pack.text);
+    final portion = _portionQty;
+    if (_pack.text.trim().isEmpty) {
+      return 'Nije obavezno. Sa njom konobar prima robu na flaše; '
+          'bez nje upisuje mililitre.';
+    }
+    if (pack == null || pack == 0) return 'Primjer: 1 ili 0,7';
+    if (portion == null) return 'Unesite i porciju.';
+    return 'Iz jedne flaše izađe ${pack ~/ portion} porcija.';
   }
 
   Future<void> _save() async {
@@ -297,16 +352,40 @@ class _ItemDialogState extends State<_ItemDialog> {
       showError(context, 'Nabavna cijena nije ispravna. Primjer: 1,20');
       return;
     }
-    final qty = int.tryParse(_qty.text.trim().isEmpty ? '0' : _qty.text.trim());
+    final qtyText = _qty.text.trim().isEmpty ? '0' : _qty.text.trim();
+    final qty = _liters ? parseLiters(qtyText) : int.tryParse(qtyText);
     if (qty == null) {
-      showError(context, 'Početno stanje mora biti cijeli broj.');
+      showError(
+        context,
+        _liters
+            ? 'Početno stanje upišite u litrima, npr. 10 ili 4,2.'
+            : 'Početno stanje mora biti cijeli broj.',
+      );
       return;
     }
-    // Kafa i slično se vodi u gramima i ne naručuje se kroz minimum.
-    final counter = _kind == ItemKind.counter;
-    final portion = counter ? int.tryParse(_portion.text.trim()) : 1;
-    if (portion == null || portion <= 0) {
-      showError(context, 'Unesite gramažu jedne porcije, npr. 20.');
+    // Kafa i točeno piće se vode u gramima ili mililitrima i ne naručuju se kroz minimum.
+    final counter = _type.kind == ItemKind.counter;
+    final portion = _portionQty;
+    if (portion == null) {
+      showError(
+        context,
+        _liters
+            ? 'Unesite koliko se toči u jednoj porciji, u litrima: npr. 0,03.'
+            : 'Unesite gramažu jedne porcije, npr. 20.',
+      );
+      return;
+    }
+    final pack = _liters && _pack.text.trim().isNotEmpty
+        ? parseLiters(_pack.text)
+        : null;
+    if (_liters &&
+        _pack.text.trim().isNotEmpty &&
+        (pack == null || pack == 0)) {
+      showError(context, 'Veličinu flaše upišite u litrima, npr. 1 ili 0,7.');
+      return;
+    }
+    if (pack != null && pack < portion) {
+      showError(context, 'Flaša ne može biti manja od jedne porcije.');
       return;
     }
     final min = counter ? null : int.tryParse(_min.text.trim());
@@ -329,7 +408,7 @@ class _ItemDialogState extends State<_ItemDialog> {
       () => existing == null
           ? data.addItem(
               name: _name.text,
-              kind: _kind,
+              kind: _type.kind,
               price: price,
               initialQty: qty,
               imageId: _imageId,
@@ -337,12 +416,14 @@ class _ItemDialogState extends State<_ItemDialog> {
               parQty: par,
               portion: portion,
               cost: cost,
+              unit: _type.unit,
+              pack: pack,
             )
           : data.updateItem(
               Item(
                 id: existing.id,
                 name: _name.text,
-                kind: _kind,
+                kind: _type.kind,
                 price: price,
                 initialQty: qty,
                 imageId: _imageId,
@@ -350,6 +431,8 @@ class _ItemDialogState extends State<_ItemDialog> {
                 parQty: par,
                 portion: portion,
                 cost: cost,
+                unit: _type.unit,
+                pack: pack,
               ),
             ),
     );
@@ -364,8 +447,10 @@ class _ItemDialogState extends State<_ItemDialog> {
       return 'Nije obavezno; bez nje se zarada artikla ne računa.';
     }
     if (price == null || cost == null) return 'Primjer: 1,20';
-    final portion = counter ? int.tryParse(_portion.text.trim()) : 1;
-    if (portion == null || portion <= 0) return 'Unesite gramažu porcije.';
+    final portion = _portionQty;
+    if (portion == null) {
+      return _liters ? 'Unesite porciju.' : 'Unesite gramažu porcije.';
+    }
     final unitCost = counter ? (cost * portion / 1000).round() : cost;
     final margin = price - unitCost;
     final pct = price == 0 ? 0 : (margin * 100 / price).round();
@@ -376,7 +461,7 @@ class _ItemDialogState extends State<_ItemDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final counter = _kind == ItemKind.counter;
+    final counter = _type.kind == ItemKind.counter;
     return AlertDialog(
       scrollable: true,
       title: Text(widget.item == null ? 'Novi artikal' : 'Izmjena artikla'),
@@ -394,24 +479,23 @@ class _ItemDialogState extends State<_ItemDialog> {
               onChanged: _onNameChanged,
             ),
             const SizedBox(height: 16),
-            SegmentedButton<ItemKind>(
-              // Na telefonu kraće oznake, da stanu u jedan red.
-              segments: [
-                ButtonSegment(
-                  value: ItemKind.stock,
-                  label: Text(
-                    isCompact(context) ? 'Komadi' : 'Zaliha (komadi)',
-                  ),
-                ),
-                ButtonSegment(
-                  value: ItemKind.counter,
-                  label: Text(isCompact(context) ? 'Grami' : 'Grami (kafa)'),
-                ),
+            SegmentedButton<_Type>(
+              // Kratke oznake, da tri vrste stanu u jedan red i na telefonu.
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: _Type.komadi, label: Text('Komadi')),
+                ButtonSegment(value: _Type.grami, label: Text('Kafa (g)')),
+                ButtonSegment(value: _Type.toceno, label: Text('Točeno (l)')),
               ],
-              selected: {_kind},
+              selected: {_type},
+              // Vrsta se ne mijenja poslije, jer bi stari obračuni izgubili smisao.
               onSelectionChanged: widget.item != null
                   ? null
-                  : (s) => setState(() => _kind = s.first),
+                  : (s) => setState(() {
+                      _type = s.first;
+                      _portion.clear();
+                      _qty.clear();
+                    }),
             ),
             const SizedBox(height: 8),
             TextField(
@@ -420,7 +504,9 @@ class _ItemDialogState extends State<_ItemDialog> {
                 decimal: true,
               ),
               decoration: InputDecoration(
-                labelText: counter ? 'Prodajna cijena porcije' : 'Prodajna cijena',
+                labelText: counter
+                    ? 'Prodajna cijena porcije'
+                    : 'Prodajna cijena',
                 suffixText: 'KM',
               ),
               onChanged: (_) => setState(() {}),
@@ -433,7 +519,7 @@ class _ItemDialogState extends State<_ItemDialog> {
               ),
               decoration: InputDecoration(
                 labelText: counter
-                    ? 'Nabavna cijena za 1 kg'
+                    ? 'Nabavna cijena za 1 ${_type.unit.large}'
                     : 'Nabavna cijena komada',
                 suffixText: 'KM',
                 helperMaxLines: 3,
@@ -445,19 +531,26 @@ class _ItemDialogState extends State<_ItemDialog> {
             TextField(
               controller: _qty,
               enabled: !widget.hasHistory,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              keyboardType: _liters
+                  ? const TextInputType.numberWithOptions(decimal: true)
+                  : TextInputType.number,
+              inputFormatters: _liters
+                  ? null
+                  : [FilteringTextInputFormatter.digitsOnly],
               decoration: InputDecoration(
-                labelText: counter
-                    ? 'Početno stanje (grama)'
-                    : 'Početno stanje (komada)',
+                labelText: switch (_type) {
+                  _Type.komadi => 'Početno stanje (komada)',
+                  _Type.grami => 'Početno stanje (grama)',
+                  _Type.toceno => 'Početno stanje (litara)',
+                },
+                suffixText: _liters ? 'l' : null,
                 helperMaxLines: 3,
                 helperText: widget.hasHistory
                     ? 'Artikal je već bio u smjeni; stanje se vodi kroz smjene.'
                     : null,
               ),
             ),
-            if (counter) ...[
+            if (_type == _Type.grami) ...[
               const SizedBox(height: 8),
               TextField(
                 controller: _portion,
@@ -470,6 +563,39 @@ class _ItemDialogState extends State<_ItemDialog> {
                   helperMaxLines: 3,
                   helperText:
                       'Konobar upisuje prodane porcije; svaka skida ovoliko grama sa zalihe.',
+                ),
+              ),
+            ],
+            if (_liters) ...[
+              const SizedBox(height: 8),
+              TextField(
+                controller: _portion,
+                onChanged: (_) => setState(() {}),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Koliko se toči u jednoj porciji',
+                  suffixText: 'l',
+                  helperMaxLines: 3,
+                  helperText: _portionQty == null
+                      ? 'Npr. 0,03 za rakiju, 0,5 za točeno pivo.'
+                      : '${_portionQty!} ml. Konobar upisuje prodane porcije; '
+                            'svaka skida ovoliko sa zalihe.',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _pack,
+                onChanged: (_) => setState(() {}),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Flaša ili bure',
+                  suffixText: 'l',
+                  helperMaxLines: 3,
+                  helperText: _packHelp(),
                 ),
               ),
             ],

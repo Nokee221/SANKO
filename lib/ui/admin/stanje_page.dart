@@ -88,7 +88,8 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final grams = row.kind == ItemKind.counter;
+    // Kafa i točeno piće: zaliha u gramima ili litrima i koliko je to porcija.
+    final perPortion = row.kind == ItemKind.counter;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: Row(
@@ -104,7 +105,7 @@ class _Row extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                grams ? fmtGrams(row.qty) : '${row.qty}',
+                perPortion ? fmtQty(row.qty, row.unit) : '${row.qty}',
                 style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
@@ -114,7 +115,7 @@ class _Row extends StatelessWidget {
                       : SankoColors.ink,
                 ),
               ),
-              if (grams && row.portion > 1)
+              if (perPortion && row.portion > 1)
                 Text(
                   'oko ${row.qty ~/ row.portion} porcija',
                   style: const TextStyle(

@@ -85,6 +85,67 @@ void main() {
   });
 
   test(
+    'točeno piće: zaliha u mililitrima, ulaz na flaše, porcija od 0,03 l',
+    () async {
+      // Rakija: porcija 0,03 l po 2 KM, flaša 0,7 l po 14 KM litar; na šanku 1,5 l.
+      await repo.addItem(
+        name: 'RAKIJA',
+        kind: ItemKind.counter,
+        price: 200,
+        initialQty: 1500,
+        portion: 30,
+        cost: 1400,
+        unit: ItemUnit.ml,
+        pack: 700,
+      );
+      final rakija = (await repo.items()).firstWhere((i) => i.name == 'RAKIJA');
+      expect(rakija.unit, ItemUnit.ml);
+      expect(rakija.pack, 700);
+
+      final amra = (await repo.workerByPin('1111'))!;
+      final shift = await repo.startShift(amra.id);
+      // Stigle dvije flaše: u ulaz idu mililitri.
+      await repo.setDraftReceiptQty(shift.id, rakija.id, 2 * 700);
+      await repo.closeDraftReceipt(shift.id);
+      await repo.setSoldQty(shift.id, rakija.id, 40);
+
+      final o = await repo.obracunForShift(shift.id);
+      final l = line(o, 'RAKIJA');
+      expect(l.unit, ItemUnit.ml);
+      expect(l.pack, 700);
+      expect(l.received, 1400);
+      expect(l.closing, 1500 + 1400 - 40 * 30, reason: '40 porcija × 30 ml');
+      expect(l.consumed, 40);
+      expect(l.amount, 40 * 200);
+      // 40 × 0,03 l = 1,2 l po 14 KM litar.
+      expect(l.purchase, 1680);
+
+      // Ne može se prodati više porcija nego što ima rakije: ostalo 1,7 l = 56 porcija.
+      await expectLater(
+        repo.setSoldQty(shift.id, rakija.id, 40 + 57),
+        throwsA(
+          isA<SankoException>().having(
+            (e) => e.message,
+            'poruka',
+            contains('ml'),
+          ),
+        ),
+      );
+
+      // Sljedeća smjena počinje od ostatka u mililitrima.
+      for (final i in await repo.items()) {
+        if (i.name != 'RAKIJA') await repo.setSoldQty(shift.id, i.id, 0);
+      }
+      await repo.closeShift(shift.id);
+      final bakir = (await repo.workerByPin('2222'))!;
+      final next = await repo.startShift(bakir.id);
+      final n = line(await repo.obracunForShift(next.id), 'RAKIJA');
+      expect(n.opening, 1700);
+      expect(n.unit, ItemUnit.ml);
+    },
+  );
+
+  test(
     'zarada je prodajna minus nabavna; kafa se nabavlja po kilogramu',
     () async {
       final items = {for (final i in await repo.items()) i.name: i};
@@ -142,10 +203,39 @@ void main() {
         DateTime(2025, 7, 30),
         DateTime(2025, 7, 30),
       );
-      expect(
-        stats.firstWhere((l) => l.itemName == 'KAFA').purchase,
-        40 * 80,
+      expect(stats.firstWhere((l) => l.itemName == 'KAFA').purchase, 40 * 80);
+    },
+  );
+
+  test(
+    'nabavna cijena upisana poslije zaključenja dopuni smjenu koja je nije imala',
+    () async {
+      final items = {for (final i in await repo.items()) i.name: i};
+      Item withCost(Item i, int? cost) => Item(
+        id: i.id,
+        name: i.name,
+        kind: i.kind,
+        price: i.price,
+        initialQty: i.initialQty,
+        portion: i.portion,
+        cost: cost,
       );
+      await repo.updateItem(withCost(items['KOLA']!, 120));
+      final amra = (await repo.workerByPin('1111'))!;
+      final shift = await repo.startShift(amra.id);
+      await repo.setSoldQty(shift.id, items['KOLA']!.id, 5);
+      await repo.setSoldQty(shift.id, items['ĐUS']!.id, 2);
+      await repo.setSoldQty(shift.id, items['KAFA']!.id, 0);
+      await repo.closeShift(shift.id);
+      expect(line(await repo.obracunForShift(shift.id), 'ĐUS').profit, isNull);
+
+      // Gazda tek sada upiše nabavnu za đus i promijeni je za kolu.
+      await repo.updateItem(withCost(items['ĐUS']!, 150));
+      await repo.updateItem(withCost(items['KOLA']!, 200));
+      final o = await repo.obracunForShift(shift.id);
+      expect(line(o, 'ĐUS').profit, 2 * 350 - 2 * 150);
+      expect(line(o, 'KOLA').purchase, 5 * 120);
+      expect(o.missingCost, isEmpty);
     },
   );
 

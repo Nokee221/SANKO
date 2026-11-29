@@ -57,6 +57,9 @@ class RemoteShift {
           closingQty: l['closing_qty'] as int?,
           imageId: l['image_id'] as String?,
           portion: l['portion'] as int? ?? 1,
+          // Starija baza nema jedinicu ni flašu; tada je sve u gramima.
+          unit: l['unit'] as String? ?? 'g',
+          pack: l['pack'] as int?,
         ),
     ],
     receipts: [
@@ -133,6 +136,8 @@ class RemoteLine {
     required this.closingQty,
     this.imageId,
     this.portion = 1,
+    this.unit = 'g',
+    this.pack,
   });
 
   final String itemId;
@@ -148,8 +153,15 @@ class RemoteLine {
   /// Slika artikla iz kataloga.
   final String? imageId;
 
-  /// Grama po porciji; zaliha kafe je u gramima, prodaje se po porciji.
+  /// Grama ili mililitara po porciji; zaliha kafe i točenog pića je u gramima ili
+  /// mililitrima, a prodaje se po porciji.
   final int portion;
+
+  /// "g" ili "ml".
+  final String unit;
+
+  /// Veličina flaše u jedinicama, kad se roba prima na flaše; inače null.
+  final int? pack;
 }
 
 class RemoteReceipt {

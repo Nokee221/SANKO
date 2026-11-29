@@ -17,6 +17,7 @@ class StatLine {
     this.price = 0,
     this.cost,
     this.portion = 1,
+    this.unit = ItemUnit.g,
   });
 
   /// Red iz admin_stat_lines.
@@ -35,6 +36,7 @@ class StatLine {
     price: j['price'] as int? ?? 0,
     cost: j['cost'] as int?,
     portion: j['portion'] as int? ?? 1,
+    unit: ItemUnit.parse(j['unit']),
   );
 
   final String itemId;
@@ -54,8 +56,11 @@ class StatLine {
   /// Nabavna cijena u smjeni (komad, a kafa 1 kg); null bez nje.
   final int? cost;
 
-  /// Grama po porciji kod kafe u gramima; inače 1.
+  /// Grama ili mililitara po porciji kod artikla po porciji; inače 1.
   final int portion;
+
+  /// Jedinica zalihe kod artikla po porciji.
+  final ItemUnit unit;
 
   /// Nabavna vrijednost prodanog; null bez nabavne cijene.
   int? get purchase =>
@@ -83,12 +88,16 @@ class ItemAverage {
     required this.perDay,
     required this.perShift,
     required this.receivedPerDay,
+    this.unit = ItemUnit.g,
   });
 
   final String itemId;
   final String name;
   final ItemKind kind;
   final int sortOrder;
+
+  /// Jedinica zalihe kod artikla po porciji.
+  final ItemUnit unit;
 
   /// Broj zaključenih smjena u kojima je artikal bio.
   final int shifts;
@@ -159,6 +168,7 @@ class ItemStats {
           perDay: consumed / days,
           perShift: consumed / group.length,
           receivedPerDay: received / days,
+          unit: latest.unit,
         ),
       );
       if (group.length <= minHistory) continue;

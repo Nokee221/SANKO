@@ -27,8 +27,8 @@ class StanjeScreen extends StatefulWidget {
 class _StanjeScreenState extends State<StanjeScreen> {
   bool _onlyMissing = false;
 
-  /// Za artikle na komad konobar broji koliko je ostalo; za kafu i nes iz aparata
-  /// upisuje koliko je porcija prodano, a grami se oduzmu sami.
+  /// Za artikle na komad konobar broji koliko je ostalo; za kafu i točeno piće
+  /// upisuje koliko je porcija prodano, a grami ili mililitri se oduzmu sami.
   Future<void> _edit(ObracunLine line) async {
     final counter = line.kind == ItemKind.counter;
     final result = await showQtyPad(
@@ -37,8 +37,8 @@ class _StanjeScreenState extends State<StanjeScreen> {
       itemName: line.name,
       color: ModeColors.stanje,
       hint: counter
-          ? '${fmtKm(line.price)} po porciji · na zalihi ${fmtGrams(line.total)} '
-                '(${line.portion} g po porciji)'
+          ? '${fmtKm(line.price)} po porciji · na zalihi ${fmtQty(line.total, line.unit)} '
+                '(${fmtPortion(line.portion, line.unit)} po porciji)'
           : line.received == 0
           ? 'Bilo na šanku ${line.total}'
           : 'Bilo na šanku ${line.total} (${line.opening} + ulaz ${line.received})',

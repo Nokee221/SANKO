@@ -488,12 +488,13 @@ class _AveragesTable extends StatelessWidget {
                 ),
                 cell(fmtAvg(i.perShift)),
                 cell('${i.maxShift}'),
-                // Ulaz kafe je u gramima, a potrošnja u porcijama.
+                // Ulaz kafe i točenog pića je u gramima ili mililitrima,
+                // a potrošnja u porcijama.
                 cell(
                   i.received == 0
                       ? '–'
                       : i.kind == ItemKind.counter
-                      ? '${fmtAvg(i.receivedPerDay)} g'
+                      ? '${fmtAvg(i.receivedPerDay)} ${i.unit.symbol}'
                       : fmtAvg(i.receivedPerDay),
                 ),
                 cell('${i.consumed}'),
@@ -501,7 +502,7 @@ class _AveragesTable extends StatelessWidget {
                   i.received == 0
                       ? '–'
                       : i.kind == ItemKind.counter
-                      ? fmtGrams(i.received)
+                      ? fmtQty(i.received, i.unit)
                       : '${i.received}',
                 ),
                 cell('${forecasts[i.itemId]?.level.stock ?? '–'}'),

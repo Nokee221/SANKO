@@ -50,7 +50,9 @@ const _schema = [
     min_qty INTEGER,
     par_qty INTEGER,
     portion INTEGER NOT NULL DEFAULT 1,
-    cost INTEGER
+    cost INTEGER,
+    unit TEXT NOT NULL DEFAULT 'g',
+    pack INTEGER
   )''',
   '''
   CREATE TABLE shifts (
@@ -82,6 +84,8 @@ const _schema = [
     sold_qty INTEGER,
     portion INTEGER NOT NULL DEFAULT 1,
     cost INTEGER,
+    unit TEXT NOT NULL DEFAULT 'g',
+    pack INTEGER,
     PRIMARY KEY (shift_id, item_id)
   )''',
   // Jedan ulaz je jedna dostava: unosi se, pa zaključi. closed_at NULL znači da je još u unosu.
@@ -123,7 +127,7 @@ Future<void> createSchema(Database db) async {
 
 Future<Database> openAppDatabase() async {
   final options = OpenDatabaseOptions(
-    version: 10,
+    version: 11,
     onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
     onCreate: (db, _) => createSchema(db),
     onUpgrade: (db, from, _) async {
@@ -190,6 +194,15 @@ Future<Database> openAppDatabase() async {
         // Nabavna cijena uz artikal i uz stavku smjene.
         await db.execute('ALTER TABLE items ADD COLUMN cost INTEGER');
         await db.execute('ALTER TABLE shift_lines ADD COLUMN cost INTEGER');
+      }
+      if (from < 11) {
+        // Točeno piće u mililitrima i veličina flaše, uz artikal i uz stavku smjene.
+        for (final table in ['items', 'shift_lines']) {
+          await db.execute(
+            "ALTER TABLE $table ADD COLUMN unit TEXT NOT NULL DEFAULT 'g'",
+          );
+          await db.execute('ALTER TABLE $table ADD COLUMN pack INTEGER');
+        }
       }
     },
   );

@@ -38,7 +38,7 @@ Future<Uint8List> buildObracunPdf({
 
   pw.Widget stat(String label, int amount, {bool highlight = false}) =>
       pw.Container(
-        width: 170,
+        width: 145,
         padding: const pw.EdgeInsets.fromLTRB(12, 8, 12, 8),
         decoration: pw.BoxDecoration(
           color: highlight ? navy : PdfColors.white,
@@ -154,6 +154,8 @@ Future<Uint8List> buildObracunPdf({
             stat('Rashod', obracun.expenses),
             pw.SizedBox(width: 10),
             stat('Za predati', obracun.total, highlight: true),
+            pw.SizedBox(width: 10),
+            stat('Ukupna zarada', obracun.totalProfit),
           ],
         ),
         if (obracun.difference case final difference?)
@@ -190,6 +192,7 @@ Future<Uint8List> buildObracunPdf({
             'Ostatak',
             'Cijena',
             'Iznos',
+            'Zarada po artiklu',
           ],
           data: [
             for (final (i, l) in obracun.lines.indexed)
@@ -203,6 +206,7 @@ Future<Uint8List> buildObracunPdf({
                 qty(l.closing),
                 fmtMoney(l.price),
                 l.amount == null || l.amount == 0 ? '–' : fmtMoney(l.amount!),
+                l.profit == null || l.consumed == 0 ? '–' : fmtMoney(l.profit!),
               ],
           ],
           border: const pw.TableBorder(
@@ -223,17 +227,17 @@ Future<Uint8List> buildObracunPdf({
           columnWidths: {
             0: const pw.FixedColumnWidth(24),
             1: const pw.FlexColumnWidth(2.4),
-            for (var c = 2; c <= 8; c++) c: const pw.FlexColumnWidth(),
+            for (var c = 2; c <= 9; c++) c: const pw.FlexColumnWidth(),
           },
           headerAlignments: {
             0: pw.Alignment.centerRight,
             1: pw.Alignment.centerLeft,
-            for (var c = 2; c <= 8; c++) c: pw.Alignment.centerRight,
+            for (var c = 2; c <= 9; c++) c: pw.Alignment.centerRight,
           },
           cellAlignments: {
             0: pw.Alignment.centerRight,
             1: pw.Alignment.centerLeft,
-            for (var c = 2; c <= 8; c++) c: pw.Alignment.centerRight,
+            for (var c = 2; c <= 9; c++) c: pw.Alignment.centerRight,
           },
         ),
         if (expenses.isNotEmpty) ...[

@@ -188,10 +188,15 @@ class Repository extends ChangeNotifier implements AdminData {
     int? parQty,
     int portion = 1,
     int? cost,
+    ItemUnit unit = ItemUnit.g,
+    int? pack,
   }) async {
     if (name.trim().isEmpty) throw SankoException('Unesite naziv artikla.');
     if (portion <= 0) {
-      throw SankoException('Gramaža porcije mora biti veća od nule.');
+      throw SankoException('Količina porcije mora biti veća od nule.');
+    }
+    if (pack != null && pack <= 0) {
+      throw SankoException('Veličina flaše mora biti veća od nule.');
     }
     await _db.transaction((txn) async {
       final next = await txn.rawQuery(
@@ -212,6 +217,8 @@ class Repository extends ChangeNotifier implements AdminData {
         'par_qty': parQty,
         'portion': portion,
         'cost': cost,
+        'unit': unit.name,
+        'pack': pack,
       });
       // Artikal dodan usred smjene ulazi odmah u nju, da ga konobar može primiti i prebrojati.
       final open = await txn.query('shifts', where: 'closed_at IS NULL');
@@ -226,6 +233,8 @@ class Repository extends ChangeNotifier implements AdminData {
           'opening_qty': initialQty,
           'portion': portion,
           'cost': cost,
+          'unit': unit.name,
+          'pack': pack,
         });
       }
     });
@@ -250,16 +259,28 @@ class Repository extends ChangeNotifier implements AdminData {
         'par_qty': item.parQty,
         'portion': item.portion,
         'cost': item.cost,
+        'unit': item.unit.name,
+        'pack': item.pack,
       },
       where: 'id = ?',
       whereArgs: [item.id],
     );
-    // Nabavna cijena važi i za smjenu koja je još otvorena; zaključene ostaju kakve su.
+    // Nabavna cijena i flaša važe i za smjenu koja je još otvorena; zaključene ostaju
+    // kakve su.
     await _db.rawUpdate(
-      'UPDATE shift_lines SET cost = ? WHERE item_id = ? '
+      'UPDATE shift_lines SET cost = ?, pack = ? WHERE item_id = ? '
       'AND shift_id IN (SELECT id FROM shifts WHERE closed_at IS NULL)',
-      [item.cost, item.id],
+      [item.cost, item.pack, item.id],
     );
+    // Zaključena smjena bez nabavne cijene dobija naknadno upisanu, da i ranije
+    // smjene pokažu zaradu; ona koja je već imala cijenu je zadržava.
+    if (item.cost != null) {
+      await _db.rawUpdate(
+        'UPDATE shift_lines SET cost = ? WHERE item_id = ? AND cost IS NULL '
+        'AND shift_id IN (SELECT id FROM shifts WHERE closed_at IS NOT NULL)',
+        [item.cost, item.id],
+      );
+    }
     notifyListeners();
   }
 
@@ -320,8 +341,10 @@ class Repository extends ChangeNotifier implements AdminData {
       await txn.rawInsert(
         '''
         INSERT INTO shift_lines
-          (shift_id, item_id, item_name, kind, price, sort_order, portion, cost, opening_qty)
-        SELECT ?, i.id, i.name, i.kind, i.price, i.sort_order, i.portion, i.cost,
+          (shift_id, item_id, item_name, kind, price, sort_order, portion, cost, unit, pack,
+           opening_qty)
+        SELECT ?, i.id, i.name, i.kind, i.price, i.sort_order, i.portion, i.cost, i.unit,
+          i.pack,
           COALESCE(
             (SELECT l.closing_qty
              FROM shift_lines l JOIN shifts s ON s.id = l.shift_id
@@ -363,7 +386,7 @@ class Repository extends ChangeNotifier implements AdminData {
       if (sold < 0) throw SankoException('Prodano ne može biti negativno.');
       final line = (await _db.rawQuery(
         '''
-        SELECT l.kind, l.opening_qty, l.portion, $_receivedSql AS received
+        SELECT l.kind, l.unit, l.opening_qty, l.portion, $_receivedSql AS received
         FROM shift_lines l WHERE l.shift_id = ? AND l.item_id = ?
         ''',
         [shiftId, itemId],
@@ -371,12 +394,14 @@ class Repository extends ChangeNotifier implements AdminData {
       final portion = line['portion'] as int;
       final available =
           (line['opening_qty'] as int) + (line['received'] as int);
-      // Kafa se vodi u gramima: svaka porcija skida svoju gramažu.
+      // Kafa i točeno piće se vode u gramima ili mililitrima: svaka porcija skida
+      // svoju količinu.
       closing = available - sold * portion;
       if (closing < 0) {
         throw SankoException(
           line['kind'] == ItemKind.counter.name
-              ? 'Na zalihi je samo $available g, dovoljno za ${available ~/ portion} porcija. '
+              ? 'Na zalihi je samo $available ${ItemUnit.parse(line['unit']).symbol}, '
+                    'dovoljno za ${available ~/ portion} porcija. '
                     'Ako je stigla roba, prvo je unesite u ULAZ.'
               : 'Na šanku je bilo samo $available. Ako je stigla roba, prvo je unesite u ULAZ.',
         );
@@ -588,7 +613,7 @@ class Repository extends ChangeNotifier implements AdminData {
     final rows = await _db.rawQuery(
       '''
       SELECT l.item_id, l.item_name, l.kind, l.price, l.sort_order, l.portion,
-        l.cost, l.opening_qty, l.closing_qty,
+        l.cost, l.unit, l.opening_qty, l.closing_qty,
         s.business_date, s.id AS shift_id, s.seq, w.name AS worker_name,
         (SELECT COALESCE(SUM(rl.qty), 0)
          FROM receipt_lines rl JOIN receipts r ON r.id = rl.receipt_id
@@ -617,6 +642,7 @@ class Repository extends ChangeNotifier implements AdminData {
           price: r['price'] as int,
           cost: r['cost'] as int?,
           portion: r['portion'] as int,
+          unit: ItemUnit.parse(r['unit']),
           consumed: ObracunLine.forShift(
             itemId: r['item_id'] as String,
             name: r['item_name'] as String,
@@ -776,7 +802,7 @@ class Repository extends ChangeNotifier implements AdminData {
     );
     final shift = last.isEmpty ? null : Shift.fromRow(last.first);
     final rows = await _db.rawQuery('''
-      SELECT i.id, i.name, i.kind, i.portion, i.image_id,
+      SELECT i.id, i.name, i.kind, i.portion, i.unit, i.image_id,
         COALESCE(
           (SELECT l.closing_qty FROM shift_lines l JOIN shifts s ON s.id = l.shift_id
            WHERE l.item_id = i.id AND s.closed_at IS NOT NULL
@@ -797,6 +823,7 @@ class Repository extends ChangeNotifier implements AdminData {
             qty: r['qty'] as int,
             portion: r['portion'] as int,
             imageId: r['image_id'] as String?,
+            unit: ItemUnit.parse(r['unit']),
           ),
       ],
     );
@@ -1002,6 +1029,8 @@ class Repository extends ChangeNotifier implements AdminData {
             closing: r['closing_qty'] as int?,
             portion: r['portion'] as int,
             cost: r['cost'] as int?,
+            unit: ItemUnit.parse(r['unit']),
+            pack: r['pack'] as int?,
           ),
       ],
       expenses: spent.first['n'] as int,
@@ -1037,6 +1066,7 @@ class Repository extends ChangeNotifier implements AdminData {
         imageId: i.imageId,
         portion: i.portion,
         cost: i.cost,
+        unit: i.unit,
       );
     }
   }
@@ -1159,6 +1189,8 @@ class Repository extends ChangeNotifier implements AdminData {
             closingQty: l['closing_qty'] as int?,
             imageId: l['image_id'] as String?,
             portion: l['portion'] as int,
+            unit: l['unit'] as String,
+            pack: l['pack'] as int?,
           ),
       ],
       receipts: [
@@ -1250,6 +1282,8 @@ class Repository extends ChangeNotifier implements AdminData {
           'opening_qty': l.openingQty,
           'closing_qty': isNew ? l.closingQty : null,
           'portion': l.portion,
+          'unit': l.unit,
+          'pack': l.pack,
         });
         changed = true;
       }
@@ -1257,15 +1291,20 @@ class Repository extends ChangeNotifier implements AdminData {
       if (!isNew) {
         for (final l in remote.lines) {
           final updated = await txn.rawUpdate(
-            'UPDATE shift_lines SET opening_qty = ?, portion = ? '
-            'WHERE shift_id = ? AND item_id = ? AND (opening_qty <> ? OR portion <> ?)',
+            'UPDATE shift_lines SET opening_qty = ?, portion = ?, unit = ?, pack = ? '
+            'WHERE shift_id = ? AND item_id = ? '
+            'AND (opening_qty <> ? OR portion <> ? OR unit <> ? OR pack IS NOT ?)',
             [
               l.openingQty,
               l.portion,
+              l.unit,
+              l.pack,
               remote.id,
               l.itemId,
               l.openingQty,
               l.portion,
+              l.unit,
+              l.pack,
             ],
           );
           if (updated > 0) changed = true;

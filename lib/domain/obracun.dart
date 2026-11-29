@@ -1,8 +1,8 @@
 import '../data/models.dart';
 
 /// Nabavna vrijednost [consumed] prodanih, u feninzima; null bez nabavne cijene.
-/// Artikal na komad: [cost] je cijena komada. Kafa u gramima: [cost] je cijena 1 kg,
-/// a porcija ima [portion] grama.
+/// Artikal na komad: [cost] je cijena komada. Artikal po porciji: [cost] je cijena
+/// 1 kg ili 1 l, a porcija ima [portion] grama ili mililitara.
 int? purchaseOf({
   required int consumed,
   required ItemKind kind,
@@ -10,7 +10,9 @@ int? purchaseOf({
   required int? cost,
 }) {
   if (cost == null) return null;
-  if (kind == ItemKind.counter) return (consumed * portion * cost / 1000).round();
+  if (kind == ItemKind.counter) {
+    return (consumed * portion * cost / 1000).round();
+  }
   return consumed * cost;
 }
 
@@ -29,6 +31,8 @@ class ObracunLine {
     this.portion = 1,
     this.cost,
     this.purchase,
+    this.unit = ItemUnit.g,
+    this.pack,
   });
 
   /// Red za jednu smjenu. Dok stanje nije uneseno, utrošeno i iznos su null.
@@ -42,8 +46,11 @@ class ObracunLine {
     required int? closing,
     int portion = 1,
     int? cost,
+    ItemUnit unit = ItemUnit.g,
+    int? pack,
   }) {
-    // Kafa se vodi u gramima: prodane porcije su potrošeni grami kroz gramažu porcije.
+    // Kafa i točeno piće se vode u gramima ili mililitrima: prodane porcije su
+    // potrošena količina kroz količinu jedne porcije.
     final consumed = closing == null
         ? null
         : (opening + received - closing) ~/ portion;
@@ -59,9 +66,16 @@ class ObracunLine {
       amount: consumed == null ? null : consumed * price,
       portion: portion,
       cost: cost,
+      unit: unit,
+      pack: pack,
       purchase: consumed == null
           ? null
-          : purchaseOf(consumed: consumed, kind: kind, portion: portion, cost: cost),
+          : purchaseOf(
+              consumed: consumed,
+              kind: kind,
+              portion: portion,
+              cost: cost,
+            ),
     );
   }
 
@@ -70,10 +84,16 @@ class ObracunLine {
   final ItemKind kind;
   final int price;
 
-  /// Grama po porciji kod artikla u gramima (kafa); inače 1.
+  /// Grama ili mililitara po porciji kod artikla po porciji; inače 1.
   final int portion;
 
-  /// Ostatak iz prethodne smjene; kod kafe u gramima.
+  /// Jedinica zalihe kod artikla po porciji.
+  final ItemUnit unit;
+
+  /// Veličina flaše u jedinicama, kad konobar prima robu na flaše; inače null.
+  final int? pack;
+
+  /// Ostatak iz prethodne smjene; kod artikla po porciji u gramima ili mililitrima.
   final int opening;
   final int received;
   final int? closing;
@@ -87,7 +107,8 @@ class ObracunLine {
   final int? purchase;
 
   /// Zarada na artiklu: prodajna minus nabavna vrijednost prodanog.
-  int? get profit => amount == null || purchase == null ? null : amount! - purchase!;
+  int? get profit =>
+      amount == null || purchase == null ? null : amount! - purchase!;
 
   int get total => opening + received;
 
@@ -142,6 +163,10 @@ class Obracun {
   /// Za predati: šank i kuhinja, umanjeno za rashod.
   int get total => sank + kitchen - expenses;
 
+  /// Ukupna zarada: za predati minus nabavna vrijednost svih prodanih artikala.
+  /// Artikal bez nabavne cijene ulazi cijelim iznosom, kao da je nabavka besplatna.
+  int get totalProfit => total - purchase;
+
   /// Predano ukupno; null bez predaje.
   int? get handedOver => cash == null ? null : cash! + (card ?? 0);
 
@@ -191,6 +216,8 @@ class Obracun {
           portion: l.portion,
           cost: l.cost ?? prev.cost,
           purchase: sum(prev.purchase, l.purchase),
+          unit: l.unit,
+          pack: l.pack,
         );
       }
     }

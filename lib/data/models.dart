@@ -1,8 +1,26 @@
 import 'dart:typed_data';
 
-/// Vrsta artikla: zaliha se broji na komad, a kafa i slično ("brojač") se vodi u
-/// gramima i prodaje po porciji od [Item.portion] grama.
+/// Vrsta artikla: zaliha se broji na komad, a kafa i točeno piće ("brojač") se vode u
+/// gramima ili mililitrima ([ItemUnit]) i prodaju po porciji od [Item.portion] jedinica.
 enum ItemKind { stock, counter }
+
+/// Jedinica zalihe artikla koji se prodaje po porciji: kafa u gramima, točeno piće
+/// u mililitrima. Računa se isto: porcija skida svoju količinu, a nabavna cijena je
+/// za 1000 jedinica (1 kg ili 1 l).
+enum ItemUnit {
+  g('g', 'grama'),
+  ml('ml', 'mililitara');
+
+  const ItemUnit(this.symbol, this.plural);
+
+  final String symbol;
+  final String plural;
+
+  /// Veća jedinica, za koju se upisuje nabavna cijena.
+  String get large => this == g ? 'kg' : 'l';
+
+  static ItemUnit parse(Object? value) => value == 'ml' ? ml : g;
+}
 
 /// Konobar kuca narudžbe i vodi knjigu šanka; šank samo prima narudžbe.
 enum WorkerRole {
@@ -56,16 +74,27 @@ class Item {
     this.parQty,
     this.portion = 1,
     this.cost,
+    this.unit = ItemUnit.g,
+    this.pack,
   });
 
   final String id;
   final String name;
   final ItemKind kind;
 
-  /// Grama po porciji kod artikla koji se vodi u gramima (kafa: npr. 20); inače 1.
+  /// Količina po porciji kod artikla koji se vodi u gramima ili mililitrima
+  /// (kafa: 20 g, rakija: 30 ml); inače 1.
   final int portion;
 
-  /// Nabavna cijena u feninzima: komada, a kod kafe u gramima 1 kg; null ako nije upisana.
+  /// Jedinica zalihe kod artikla po porciji.
+  final ItemUnit unit;
+
+  /// Veličina flaše ili pakovanja u jedinicama (npr. 700 ml); konobar tada prima
+  /// robu na flaše. null znači da se ulaz upisuje u gramima ili mililitrima.
+  final int? pack;
+
+  /// Nabavna cijena u feninzima: komada, a kod artikla po porciji za 1 kg ili 1 l;
+  /// null ako nije upisana.
   final int? cost;
 
   /// Zaliha na kojoj artikal ide na listu za narudžbu; null znači da se ne prati.
@@ -97,6 +126,8 @@ class Item {
     parQty: r['par_qty'] as int?,
     portion: r['portion'] as int? ?? 1,
     cost: r['cost'] as int?,
+    unit: ItemUnit.parse(r['unit']),
+    pack: r['pack'] as int?,
   );
 
   factory Item.fromRow(Map<String, Object?> r) => Item(
@@ -112,6 +143,8 @@ class Item {
     parQty: r['par_qty'] as int?,
     portion: r['portion'] as int? ?? 1,
     cost: r['cost'] as int?,
+    unit: ItemUnit.parse(r['unit']),
+    pack: r['pack'] as int?,
   );
 }
 
@@ -217,6 +250,7 @@ class NewItem {
     this.imageId,
     this.portion = 1,
     this.cost,
+    this.unit = ItemUnit.g,
   });
 
   final String name;
@@ -226,6 +260,7 @@ class NewItem {
   final String? imageId;
   final int portion;
   final int? cost;
+  final ItemUnit unit;
 }
 
 /// Slika iz zajedničkog kataloga.
@@ -337,7 +372,8 @@ class ShiftCorrection {
   final DateTime correctedAt;
 }
 
-/// Koliko je artikla ostalo nakon zadnje zaključene smjene; kafa u gramima.
+/// Koliko je artikla ostalo nakon zadnje zaključene smjene; kafa u gramima, a točeno
+/// piće u mililitrima.
 class StockRow {
   const StockRow({
     required this.itemId,
@@ -346,6 +382,7 @@ class StockRow {
     required this.qty,
     this.portion = 1,
     this.imageId,
+    this.unit = ItemUnit.g,
   });
 
   final String itemId;
@@ -354,6 +391,7 @@ class StockRow {
   final int qty;
   final int portion;
   final String? imageId;
+  final ItemUnit unit;
 }
 
 /// Stanje lokala nakon zadnje zaključene smjene; [shift] je null dok smjene nije bilo.

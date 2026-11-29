@@ -231,6 +231,8 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
     int? parQty,
     int portion = 1,
     int? cost,
+    ItemUnit unit = ItemUnit.g,
+    int? pack,
   }) {
     if (name.trim().isEmpty) throw SankoException('Unesite naziv artikla.');
     return _write(
@@ -246,6 +248,9 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
         'par_qty': ?parQty,
         'portion': portion,
         'cost': ?cost,
+        // Starija baza nema jedinicu ni flašu; artikal u gramima tada i dalje prolazi.
+        if (unit != ItemUnit.g) 'unit': unit.name,
+        'pack': ?pack,
       }),
     );
   }
@@ -268,6 +273,7 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
             'image_id': i.imageId,
             'portion': i.portion,
             'cost': ?i.cost,
+            if (i.unit != ItemUnit.g) 'unit': i.unit.name,
           },
       ]),
     );
@@ -291,6 +297,8 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
             'par_qty': item.parQty,
             'portion': item.portion,
             'cost': item.cost,
+            // Flaša postoji samo kod točenog pića; kafa se upisuje i u starijoj bazi.
+            if (item.unit == ItemUnit.ml) 'pack': item.pack,
           })
           .eq('id', item.id),
     );
@@ -376,6 +384,8 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
             // Kafa se vodi u gramima; bez gramaže bi se svaki gram računao kao porcija.
             portion: l['portion'] as int? ?? 1,
             cost: l['cost'] as int?,
+            unit: ItemUnit.parse(l['unit']),
+            pack: l['pack'] as int?,
           ),
       ],
       expenses: spent.fold(0, (sum, e) => sum + e.amount),
@@ -602,6 +612,7 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
             qty: closing[i.id] ?? i.initialQty,
             portion: i.portion,
             imageId: i.imageId,
+            unit: i.unit,
           ),
       ],
     );

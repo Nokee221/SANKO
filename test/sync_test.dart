@@ -74,6 +74,58 @@ void main() {
     }
   }
 
+  test('točeno piće stiže na telefon u mililitrima, sa flašom', () async {
+    await server.addItem(
+      name: 'RAKIJA',
+      kind: ItemKind.counter,
+      price: 200,
+      initialQty: 2100,
+      portion: 30,
+      unit: ItemUnit.ml,
+      pack: 700,
+    );
+    final phone = await newPhone();
+    final amra = await phone.sync.login('1111');
+    final shift = await phone.sync.startShift(amra);
+    final rakija = line(await phone.repo.obracunForShift(shift.id), 'RAKIJA');
+    expect(rakija.unit, ItemUnit.ml);
+    expect(rakija.pack, 700);
+    expect(rakija.portion, 30);
+    expect(
+      line(await phone.repo.obracunForShift(shift.id), 'KAFA').unit,
+      ItemUnit.g,
+    );
+
+    // Flaša se promijeni usred smjene: telefon je dobije sa sljedećim osvježavanjem.
+    final item = (await server.items()).firstWhere((i) => i.name == 'RAKIJA');
+    await server.updateItem(
+      Item(
+        id: item.id,
+        name: item.name,
+        kind: item.kind,
+        price: item.price,
+        initialQty: item.initialQty,
+        portion: item.portion,
+        unit: item.unit,
+        pack: 1000,
+      ),
+    );
+    await phone.sync.refresh();
+    expect(
+      line(await phone.repo.obracunForShift(shift.id), 'RAKIJA').pack,
+      1000,
+    );
+
+    // Prodano u porcijama stiže na server kao mililitri.
+    await phone.repo.setSoldQty(shift.id, rakija.itemId, 10);
+    await count(phone, shift.id, {'KAFA': 148687, 'KOLA': 77});
+    await phone.repo.closeShift(shift.id);
+    await phone.sync.pushNow();
+    final o = await server.obracunForShift(shift.id);
+    expect(line(o, 'RAKIJA').closing, 2100 - 10 * 30);
+    expect(line(o, 'RAKIJA').consumed, 10);
+  });
+
   test('smjena unesena bez mreže stiže na server kad se mreža vrati', () async {
     final phone = await newPhone();
     final amra = await phone.sync.login('1111');
@@ -455,7 +507,9 @@ void main() {
     'smjenu koju gazda zaključi, drugi radnik na drugom telefonu može zamijeniti',
     () async {
       final phoneA = await newPhone();
-      final shift = await phoneA.sync.startShift(await phoneA.sync.login('1111'));
+      final shift = await phoneA.sync.startShift(
+        await phoneA.sync.login('1111'),
+      );
       final lines = (await phoneA.repo.obracunForShift(shift.id)).lines;
       await phoneA.sync.pushNow();
 
@@ -474,8 +528,11 @@ void main() {
       final next = await phoneB.sync.startShift(bakir);
       expect(next.seq, 2);
       expect(next.workerId, bakir.id);
-      expect(line(await phoneB.repo.obracunForShift(next.id), 'KOLA').opening, 70,
-          reason: 'počinje od stanja koje je gazda upisao');
+      expect(
+        line(await phoneB.repo.obracunForShift(next.id), 'KOLA').opening,
+        70,
+        reason: 'počinje od stanja koje je gazda upisao',
+      );
 
       // Amrin telefon pri sljedećem osvježavanju zna da je smjena zaključena.
       expect(await phoneA.sync.refresh(), isNull);

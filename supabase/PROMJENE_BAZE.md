@@ -13,6 +13,8 @@ po nazivu (vidi README).
 | 2026-11-06 | `migrations/20261024000000_ispravke_sinhronizacije.sql` | prijava ograničena i po IP adresi, telefon ne zaboravlja ispravan PIN kad je prijava zaključana; smjenu vodi jedan telefon; jasne greške kad je gazda zaključio smjenu ili dodao artikal pri zaključenju; anomalija kafe u gramima | da, prije nove aplikacije |
 | 2026-11-11 | `migrations/20261025000000_narudzbe_izbor.sql` | izbor uz stavku narudžbe (kafa: dužina i mlijeko; čaj: vrsta) | da, prije nove aplikacije |
 | 2026-11-23 | `migrations/20261126000000_nabavna_cijena.sql` | nabavna cijena artikla (kafa po 1 kg) i zarada u obračunu i izvještaju; telefon je ne vidi | da, prije nove aplikacije |
+| 2026-11-29 | `migrations/20261129000000_toceno_ml.sql` | točeno piće u mililitrima: porcija (npr. 0,03 l), flaša ili bure za ulaz na flaše, nabavna cijena po 1 l; računa se kao kafa u gramima | da, prije nove aplikacije |
+| 2026-11-29 | `migrations/20261129010000_nabavna_stare_smjene.sql` | nabavna cijena upisana naknadno dopuni i zaključene smjene koje je nisu imale, pa obračun, izvještaj i prosjek pokažu zaradu i za ranije dane | da, bilo kad |
 | 2026-10-21 | `obrisi_sve_podatke.sql` | briše sve osim superadmina; dopunjena za Telegram tabele | samo za test od nule |
 
 Bez `20261021000000_narudzbe.sql` aplikacija radi, ali NARUDŽBA na telefonu javlja grešku,

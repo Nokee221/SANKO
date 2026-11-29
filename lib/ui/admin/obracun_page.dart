@@ -323,7 +323,7 @@ class _ObracunPageState extends State<ObracunPage> {
                           ),
                           if (obracun.handedOver != null)
                             _HandoverStat(obracun: obracun),
-                          if (obracun.hasCosts) _ProfitStat(obracun: obracun),
+                          _ProfitStat(obracun: obracun),
                         ],
                       );
                       final expenses = _Expenses(
@@ -558,7 +558,7 @@ class _CloseShiftDialogState extends State<_CloseShiftDialog> {
                       ),
                       Text(
                         l.kind == ItemKind.counter
-                            ? 'Bilo ukupno ${fmtGrams(l.total)}'
+                            ? 'Bilo ukupno ${fmtQty(l.total, l.unit)}'
                             : 'Bilo ukupno ${l.total}',
                         style: muted,
                       ),
@@ -572,9 +572,13 @@ class _CloseShiftDialogState extends State<_CloseShiftDialog> {
                     textAlign: TextAlign.right,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
+                    // Kafa i točeno piće se upisuju u gramima ili mililitrima.
+                    decoration: InputDecoration(
                       isDense: true,
                       hintText: 'stanje',
+                      suffixText: l.kind == ItemKind.counter
+                          ? l.unit.symbol
+                          : null,
                     ),
                   ),
                 ),
@@ -731,7 +735,8 @@ class _CorrectShiftDialogState extends State<_CorrectShiftDialog> {
     final closing = int.tryParse(_closing[l.itemId]!.text.trim());
     final received = int.tryParse(_received[l.itemId]!.text.trim());
     if (closing == null || received == null) return null;
-    // Kod kafe su ulaz i ostatak u gramima, a utrošeno u porcijama.
+    // Kod kafe i točenog pića su ulaz i ostatak u gramima ili mililitrima,
+    // a utrošeno u porcijama.
     return (l.opening + received - closing) ~/ l.portion;
   }
 
@@ -877,7 +882,7 @@ class _CorrectShiftDialogState extends State<_CorrectShiftDialog> {
                           'primljeno-${l.itemId}',
                           width: null,
                           label: l.kind == ItemKind.counter
-                              ? 'Primljeno (g)'
+                              ? 'Primljeno (${l.unit.symbol})'
                               : 'Primljeno',
                         ),
                       ),
@@ -888,7 +893,7 @@ class _CorrectShiftDialogState extends State<_CorrectShiftDialog> {
                           'ostatak-${l.itemId}',
                           width: null,
                           label: l.kind == ItemKind.counter
-                              ? 'Ostatak (g)'
+                              ? 'Ostatak (${l.unit.symbol})'
                               : 'Ostatak',
                         ),
                       ),
@@ -1067,7 +1072,7 @@ class _Stat extends StatelessWidget {
   }
 }
 
-/// Zarada šanka: prodajna minus nabavna vrijednost prodanog, za artikle sa nabavnom cijenom.
+/// Ukupna zarada: za predati minus nabavna vrijednost svih prodanih artikala.
 class _ProfitStat extends StatelessWidget {
   const _ProfitStat({required this.obracun, this.wide = false});
 
@@ -1077,11 +1082,14 @@ class _ProfitStat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final missing = obracun.missingCost;
-    final note = missing.isEmpty
-        ? 'nabavna ${fmtKm(obracun.purchase)}'
+    final note = !obracun.hasCosts
+        ? 'nabavne cijene nisu upisane'
+        : missing.isEmpty
+        ? 'za predati − nabavna ${fmtKm(obracun.purchase)}'
         : 'bez nabavne cijene: ${missing.map((l) => l.name).join(', ')}';
     return Tooltip(
-      message: 'Prodano po prodajnoj minus prodano po nabavnoj cijeni.\n'
+      message:
+          'Za predati minus nabavna vrijednost svih prodanih artikala.\n'
           'Nabavna vrijednost prodanog: ${fmtKm(obracun.purchase)}',
       child: Container(
         width: wide ? double.infinity : 208,
@@ -1097,7 +1105,7 @@ class _ProfitStat extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Text(
-              'Zarada šanka',
+              'Ukupna zarada',
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
@@ -1109,7 +1117,7 @@ class _ProfitStat extends StatelessWidget {
               fit: BoxFit.scaleDown,
               alignment: Alignment.bottomLeft,
               child: Text(
-                fmtKm(obracun.profit),
+                fmtKm(obracun.totalProfit),
                 style: const TextStyle(
                   fontSize: 28,
                   height: 1.1,
@@ -1126,7 +1134,9 @@ class _ProfitStat extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 12,
-                color: missing.isEmpty ? SankoColors.muted : SankoColors.warnText,
+                color: missing.isEmpty
+                    ? SankoColors.muted
+                    : SankoColors.warnText,
                 fontWeight: missing.isEmpty ? FontWeight.w500 : FontWeight.w700,
               ),
             ),
@@ -1540,8 +1550,6 @@ class _ObracunTables extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Kolona zarade samo kad bar jedan artikal ima nabavnu cijenu.
-    final profit = lines.any((l) => l.cost != null);
     if (isCompact(context)) {
       return _ObracunCards(
         lines: lines,
@@ -1562,7 +1570,6 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: 1,
                 expected: expected,
                 perShift: perShift,
-                profit: profit,
               ),
             ),
           );
@@ -1578,7 +1585,6 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: 1,
                 expected: expected,
                 perShift: perShift,
-                profit: profit,
               ),
             ),
           );
@@ -1593,7 +1599,6 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: 1,
                 expected: expected,
                 perShift: perShift,
-                profit: profit,
               ),
             ),
             const SizedBox(width: 16),
@@ -1603,7 +1608,6 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: half + 1,
                 expected: expected,
                 perShift: perShift,
-                profit: profit,
               ),
             ),
           ],
@@ -1619,16 +1623,12 @@ class _ObracunTable extends StatelessWidget {
     required this.firstNumber,
     required this.expected,
     required this.perShift,
-    this.profit = false,
   });
 
   final List<ObracunLine> lines;
   final int firstNumber;
   final Map<String, double> expected;
   final bool perShift;
-
-  /// Prikazuje kolonu zarade (prodajna minus nabavna vrijednost prodanog).
-  final bool profit;
 
   @override
   Widget build(BuildContext context) {
@@ -1643,17 +1643,21 @@ class _ObracunTable extends StatelessWidget {
       color: SankoColors.ink,
     );
 
-    Widget cell(String s, {TextStyle style = number, bool right = true}) =>
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          child: Text(
-            s,
-            style: style,
-            textAlign: right ? TextAlign.right : TextAlign.left,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        );
+    Widget cell(
+      String s, {
+      TextStyle style = number,
+      bool right = true,
+      int maxLines = 1,
+    }) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      child: Text(
+        s,
+        style: style,
+        textAlign: right ? TextAlign.right : TextAlign.left,
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
     String qty(int? v) => v == null ? '–' : '$v';
 
     return Card(
@@ -1672,7 +1676,7 @@ class _ObracunTable extends StatelessWidget {
           6: FlexColumnWidth(),
           7: FlexColumnWidth(0.9),
           8: FlexColumnWidth(1.2),
-          9: FlexColumnWidth(1.2),
+          9: FlexColumnWidth(1.3),
         },
         children: [
           TableRow(
@@ -1687,7 +1691,8 @@ class _ObracunTable extends StatelessWidget {
               cell('Ostatak', style: header),
               cell('Cijena', style: header),
               cell('Iznos', style: header),
-              if (profit) cell('Zarada', style: header),
+              // Prodajna minus nabavna vrijednost prodanog artikla.
+              cell('Zarada po artiklu', style: header, maxLines: 2),
             ],
           ),
           for (final (i, l) in lines.indexed)
@@ -1733,21 +1738,20 @@ class _ObracunTable extends StatelessWidget {
                   l.amount == null || l.amount == 0 ? '–' : fmtMoney(l.amount!),
                   style: number.copyWith(fontWeight: FontWeight.w700),
                 ),
-                if (profit)
-                  Tooltip(
-                    message: l.cost == null
-                        ? 'Nema nabavne cijene'
-                        : 'Nabavna vrijednost ${l.purchase == null ? '–' : fmtKm(l.purchase!)}',
-                    child: cell(
-                      l.profit == null || l.consumed == 0
-                          ? '–'
-                          : fmtMoney(l.profit!),
-                      style: number.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: SankoColors.profit,
-                      ),
+                Tooltip(
+                  message: l.cost == null
+                      ? 'Nema nabavne cijene; upišite je u Artiklima'
+                      : 'Nabavna vrijednost ${l.purchase == null ? '–' : fmtKm(l.purchase!)}',
+                  child: cell(
+                    l.profit == null || l.consumed == 0
+                        ? '–'
+                        : fmtMoney(l.profit!),
+                    style: number.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: SankoColors.profit,
                     ),
                   ),
+                ),
               ],
             ),
         ],
@@ -1962,10 +1966,8 @@ class _CompactSummary extends StatelessWidget {
             ],
           ),
         ),
-        if (obracun.hasCosts) ...[
-          const SizedBox(height: 10),
-          _ProfitStat(obracun: obracun, wide: true),
-        ],
+        const SizedBox(height: 10),
+        _ProfitStat(obracun: obracun, wide: true),
         if (difference != null) ...[
           const SizedBox(height: 10),
           Container(
@@ -2059,9 +2061,11 @@ class _ObracunCardsState extends State<_ObracunCards> {
         : ' · ${l.kind == ItemKind.counter ? 'porcija' : 'utrošeno'} '
               '${l.consumed} × ${fmtMoney(l.price)}';
     if (l.kind == ItemKind.counter) {
-      final received = l.received == 0 ? '' : ' + ${fmtGrams(l.received)}';
-      final end = l.closing == null ? '' : ' → ${fmtGrams(l.closing!)}';
-      return '${fmtGrams(l.opening)}$received$end$sold';
+      final received = l.received == 0
+          ? ''
+          : ' + ${fmtQty(l.received, l.unit)}';
+      final end = l.closing == null ? '' : ' → ${fmtQty(l.closing!, l.unit)}';
+      return '${fmtQty(l.opening, l.unit)}$received$end$sold';
     }
     final received = l.received == 0 ? '' : ' + ${l.received}';
     final end = l.closing == null ? '' : ' → ${l.closing}';
@@ -2156,6 +2160,19 @@ class _ObracunCardsState extends State<_ObracunCards> {
               fontFeatures: tabularFigures,
             ),
           ),
+          if (l.profit != null && (l.consumed ?? 0) != 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                'Zarada po artiklu ${fmtKm(l.profit!)}',
+                style: const TextStyle(
+                  color: SankoColors.profit,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: tabularFigures,
+                ),
+              ),
+            ),
           if (l.hasAnomaly)
             const Padding(
               padding: EdgeInsets.only(top: 3),

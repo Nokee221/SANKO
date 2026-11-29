@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../data/models.dart';
 import '../../domain/obracun.dart';
 import '../common.dart';
+import '../format.dart';
 import '../theme.dart';
 import 'item_tile.dart';
 import 'number_pad.dart';
@@ -143,6 +144,20 @@ class _UlazData {
 
 String _signed(int qty) => qty > 0 ? '+$qty' : '$qty';
 
+/// Primljena količina; točeno piće u litrima ("+4,2 l"), ostalo kao broj.
+String _signedQty(ObracunLine line, int qty) =>
+    line.kind == ItemKind.counter && line.unit == ItemUnit.ml
+    ? '${qty > 0 ? '+' : ''}${fmtLiters(qty)}'
+    : _signed(qty);
+
+/// Točeno piće sa upisanom flašom prima se na flaše, ako je dosadašnji unos
+/// cijeli broj flaša; inače u mililitrima.
+bool _inBottles(ObracunLine line, int? current) =>
+    line.kind == ItemKind.counter &&
+    line.unit == ItemUnit.ml &&
+    line.pack != null &&
+    (current == null || current % line.pack! == 0);
+
 /// Unos primljene robe. Jedan ulaz je jedna dostava: unese se, pa zaključi.
 class UlazScreen extends StatelessWidget {
   const UlazScreen({super.key, required this.shiftId});
@@ -154,25 +169,35 @@ class UlazScreen extends StatelessWidget {
     ObracunLine line,
     int? current,
   ) async {
+    final bottles = _inBottles(line, current);
+    final counter = line.kind == ItemKind.counter;
     final result = await showQtyPad(
       context,
-      mode: line.kind == ItemKind.counter
-          ? 'Primljeno grama'
+      mode: bottles
+          ? 'Primljeno flaša'
+          : counter
+          ? 'Primljeno ${line.unit.plural}'
           : 'Primljena količina',
       itemName: line.name,
       color: ModeColors.ulaz,
-      hint: line.kind == ItemKind.counter
-          ? 'U gramima, npr. 1000 za paket od 1 kg. Za ispravku minus (+/−)'
-          : 'Za povrat ili ispravku unesite minus (+/−)',
-      initial: current,
+      hint: bottles
+          ? 'Flaša od ${fmtLiters(line.pack!)}. Za ispravku minus (+/−)'
+          : !counter
+          ? 'Za povrat ili ispravku unesite minus (+/−)'
+          : line.unit == ItemUnit.ml
+          ? 'U mililitrima, npr. 700 za flašu od 0,7 l. Za ispravku minus (+/−)'
+          : 'U gramima, npr. 1000 za paket od 1 kg. Za ispravku minus (+/−)',
+      initial: bottles && current != null ? current ~/ line.pack! : current,
       allowNegative: true,
     );
     if (result == null || !context.mounted) return;
+    // Flaše se upisuju kao mililitri, da se zaliha vodi u jednoj jedinici.
+    // Prazan unos (null) briše artikal iz ulaza.
+    final value = result.value;
+    final qty = bottles && value != null ? value * line.pack! : value;
     await guard(
       context,
-      () => RepoScope.of(
-        context,
-      ).setDraftReceiptQty(shiftId, line.itemId, result.value),
+      () => RepoScope.of(context).setDraftReceiptQty(shiftId, line.itemId, qty),
     );
   }
 
@@ -196,7 +221,7 @@ class UlazScreen extends StatelessWidget {
                 children: [
                   Text(l.name),
                   Text(
-                    _signed(data.draft[l.itemId]!),
+                    _signedQty(l, data.draft[l.itemId]!),
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ],
@@ -249,13 +274,17 @@ class UlazScreen extends StatelessWidget {
                   image: data.images[l.itemId],
                   color: ModeColors.ulaz,
                   value: data.draft.containsKey(l.itemId)
-                      ? _signed(data.draft[l.itemId]!)
+                      ? _signedQty(l, data.draft[l.itemId]!)
                       : null,
                   note: l.received != 0
-                      ? 'ranije ${_signed(l.received)}'
-                      : l.kind == ItemKind.counter
+                      ? 'ranije ${_signedQty(l, l.received)}'
+                      : l.kind != ItemKind.counter
+                      ? null
+                      : l.unit == ItemUnit.g
                       ? 'u gramima'
-                      : null,
+                      : l.pack != null
+                      ? 'flaše od ${fmtLiters(l.pack!)}'
+                      : 'u mililitrima',
                   onTap: () => _edit(context, l, data.draft[l.itemId]),
                 ),
             ],

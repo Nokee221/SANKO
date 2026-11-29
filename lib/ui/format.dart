@@ -36,6 +36,42 @@ String fmtGrams(int grams) {
   return '$out g';
 }
 
+/// Mililitri kao litri bez suvišnih nula: 30 → "0,03", 700 → "0,7", 12500 → "12,5".
+String litersText(int ml) {
+  final whole = (ml.abs() ~/ 1000).toString();
+  final grouped = StringBuffer(ml < 0 ? '-' : '');
+  for (var i = 0; i < whole.length; i++) {
+    if (i > 0 && (whole.length - i) % 3 == 0) grouped.write('.');
+    grouped.write(whole[i]);
+  }
+  final frac = (ml.abs() % 1000)
+      .toString()
+      .padLeft(3, '0')
+      .replaceAll(RegExp(r'0+$'), '');
+  return frac.isEmpty ? '$grouped' : '$grouped,$frac';
+}
+
+/// Mililitri u litrima: "8,4 l".
+String fmtLiters(int ml) => '${litersText(ml)} l';
+
+/// Zaliha artikla po porciji u njegovoj jedinici: "145.000 g" ili "8,4 l".
+String fmtQty(int qty, ItemUnit unit) =>
+    unit == ItemUnit.ml ? fmtLiters(qty) : fmtGrams(qty);
+
+/// Jedna porcija: "20 g" ili "0,03 l".
+String fmtPortion(int portion, ItemUnit unit) =>
+    unit == ItemUnit.ml ? fmtLiters(portion) : '$portion g';
+
+/// Čita litre ("0,03", "0.7", "1", "12,5") kao mililitre; null ako nije ispravno
+/// ili ima više od tri decimale.
+int? parseLiters(String input) {
+  final text = input.replaceAll(RegExp(r'\s'), '');
+  final match = RegExp(r'^(\d+)(?:[.,](\d{1,3}))?$').firstMatch(text);
+  if (match == null) return null;
+  final frac = (match.group(2) ?? '').padRight(3, '0');
+  return int.parse(match.group(1)!) * 1000 + int.parse(frac);
+}
+
 /// Čita "3,5", "3.50", "3" ili "1.167,50" kao feninge; null ako nije ispravan iznos.
 int? parseMoney(String input) {
   var text = input.replaceAll(RegExp(r'\s'), '');
