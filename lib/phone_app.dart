@@ -17,9 +17,14 @@ const _roleKey = 'phone_role';
 
 /// Aplikacija na telefonu: konobar unosi smjenu, a gazda na istoj aplikaciji
 /// vidi sve što i na računaru. Izbor se pamti na telefonu.
-Future<void> runPhoneApp() async {
+///
+/// Na računaru ([desktop]) je ista aplikacija: lokal koji nema telefone vodi smjene
+/// konobara i šanka na računaru, a gazda ima puni admin panel sa bočnom trakom.
+Future<void> runPhoneApp({bool desktop = false}) async {
   // Ekrani telefona su pravljeni za uspravan položaj.
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  if (!desktop) {
+    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  }
   await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
   final client = Supabase.instance.client;
   final repo = Repository(await openAppDatabase());
@@ -32,6 +37,7 @@ Future<void> runPhoneApp() async {
       sync: sync,
       session: AdminSession(client),
       role: stored == null ? null : PhoneRole.values.byName(stored),
+      desktop: desktop,
     ),
   );
 }
@@ -43,6 +49,7 @@ class PhoneApp extends StatefulWidget {
     required this.sync,
     required this.session,
     this.role,
+    this.desktop = false,
   });
 
   final Repository repo;
@@ -51,6 +58,9 @@ class PhoneApp extends StatefulWidget {
 
   /// Zapamćen izbor; null pri prvom pokretanju.
   final PhoneRole? role;
+
+  /// Računar umjesto telefona.
+  final bool desktop;
 
   @override
   State<PhoneApp> createState() => _PhoneAppState();
@@ -74,14 +84,20 @@ class _PhoneAppState extends State<PhoneApp> {
   @override
   Widget build(BuildContext context) {
     return switch (_role) {
-      null => SankoMaterialApp(home: RoleScreen(onPick: _set)),
+      null => SankoMaterialApp(
+        home: RoleScreen(onPick: _set, desktop: widget.desktop),
+      ),
       PhoneRole.waiter => PhoneRoleScope(
         switchTo: _set,
-        child: WaiterApp(repo: widget.repo, sync: widget.sync),
+        child: WaiterApp(
+          repo: widget.repo,
+          sync: widget.sync,
+          orders: !widget.desktop,
+        ),
       ),
       PhoneRole.owner => AdminApp(
         session: widget.session,
-        mobile: true,
+        mobile: !widget.desktop,
         onSwitchToWaiter: () => _set(PhoneRole.waiter),
       ),
     };

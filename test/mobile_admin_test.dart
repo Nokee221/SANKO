@@ -292,4 +292,20 @@ void main() {
     await tester.tap(find.text('Gazda? Prijava e-mailom'));
     expect(picked, [PhoneRole.owner, PhoneRole.owner]);
   });
+
+  testWidgets('računar nudi konobara i šank, pa gazdu', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    final picked = <PhoneRole>[];
+
+    await tester.pumpWidget(
+      SankoMaterialApp(home: RoleScreen(onPick: picked.add, desktop: true)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Ko koristi ovaj računar?'), findsOneWidget);
+    await tester.tap(find.text('Konobar i šank'));
+    await tester.tap(find.text('Gazda'));
+    expect(picked, [PhoneRole.waiter, PhoneRole.owner]);
+  });
 }

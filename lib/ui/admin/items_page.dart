@@ -11,6 +11,11 @@ import 'scope.dart';
 import 'widgets.dart';
 
 /// Unos artikala i njihovih početnih stanja.
+
+/// Polja "Minimum" i "Naručiti do" su zasad sakrivena. Već upisane vrijednosti ostaju
+/// sačuvane uz artikal, pa ih lista za narudžbu i dalje koristi.
+const _showMinimum = false;
+
 class ItemsPage extends StatelessWidget {
   const ItemsPage({super.key});
 
@@ -599,7 +604,7 @@ class _ItemDialogState extends State<_ItemDialog> {
                 ),
               ),
             ],
-            if (!counter) ...[
+            if (_showMinimum && !counter) ...[
               const SizedBox(height: 8),
               Row(
                 children: [

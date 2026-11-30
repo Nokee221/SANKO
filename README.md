@@ -10,7 +10,8 @@ pretplate vodi superadmin. Šta aplikacija radi, za prezentaciju kupcima: `docs/
 | Dio | Gdje | Ko koristi |
 |---|---|---|
 | Aplikacija za telefon | Android (`flutter run` na telefonu) | pri prvom pokretanju bira se uloga. Konobar: kod lokala, PIN, ULAZ, RASHOD, STANJE, PREDAJA (kuhinja, gotovina, kartice); radi i bez interneta. Gazda: prijava e-mailom i isti admin panel kao na računaru, prilagođen telefonu |
-| Admin panel | Windows (`flutter run -d windows`) ili pregledač (`flutter run -d chrome -t lib/main_admin.dart`) | gazda: obračun sa predajom i manjkom, mjesečni izvještaj i izvještaj po konobaru (Excel), prosjek, narudžba (Viber, PDF), artikli (uvoz iz Excela, minimum), radnici, Telegram obavještenja, PDF, ispravke |
+| Aplikacija za računar | Windows (`flutter run -d windows`) | ista aplikacija kao na telefonu, za lokale bez telefona: pri prvom pokretanju bira se konobar i šank (kod lokala, PIN, samo obračun smjene bez narudžbi; količine se kucaju i tastaturom) ili gazda. Prelaz između njih: "Gazda? Prijava e-mailom" na ekranu za PIN i "Konobar i šank" u admin panelu |
+| Admin panel | Windows, ili pregledač (`flutter run -d chrome -t lib/main_admin.dart`) | gazda: obračun sa predajom i manjkom, mjesečni izvještaj i izvještaj po konobaru (Excel), prosjek, narudžba (Viber, PDF), artikli (uvoz iz Excela, minimum), radnici, Telegram obavještenja, PDF, ispravke |
 | Panel superadmina | ista desktop aplikacija, prijava superadmin nalogom | prodavac: kafići, pretplate, uplate |
 | Server | Supabase (Postgres, prijava, serverske funkcije) | sve gore |
 

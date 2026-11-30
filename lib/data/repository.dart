@@ -802,7 +802,7 @@ class Repository extends ChangeNotifier implements AdminData {
     );
     final shift = last.isEmpty ? null : Shift.fromRow(last.first);
     final rows = await _db.rawQuery('''
-      SELECT i.id, i.name, i.kind, i.portion, i.unit, i.image_id,
+      SELECT i.id, i.name, i.kind, i.portion, i.unit, i.image_id, i.price, i.cost,
         COALESCE(
           (SELECT l.closing_qty FROM shift_lines l JOIN shifts s ON s.id = l.shift_id
            WHERE l.item_id = i.id AND s.closed_at IS NOT NULL
@@ -824,6 +824,8 @@ class Repository extends ChangeNotifier implements AdminData {
             portion: r['portion'] as int,
             imageId: r['image_id'] as String?,
             unit: ItemUnit.parse(r['unit']),
+            price: r['price'] as int,
+            cost: r['cost'] as int?,
           ),
       ],
     );

@@ -22,6 +22,22 @@ class SyncScope extends InheritedNotifier<WaiterSync> {
       context.dependOnInheritedWidgetOfExactType<SyncScope>()!.notifier!;
 }
 
+/// Šta aplikacija za radnike nudi na ovom uređaju.
+class WaiterOptions extends InheritedWidget {
+  const WaiterOptions({super.key, required this.orders, required super.child});
+
+  /// Narudžbe sa stola na šank. Na računaru ih nema: radnik vodi samo obračun.
+  final bool orders;
+
+  static bool ordersOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<WaiterOptions>()?.orders ??
+      true;
+
+  @override
+  bool updateShouldNotify(WaiterOptions oldWidget) =>
+      orders != oldWidget.orders;
+}
+
 /// Učitava podatke iz lokalne baze telefona.
 class Loader<T> extends ScopedLoader<Repository, T> {
   const Loader({super.key, required super.load, required super.builder});

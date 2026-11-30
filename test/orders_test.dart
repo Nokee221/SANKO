@@ -44,8 +44,7 @@ void main() {
       await serverDb.close();
     });
     addTearDown(tester.view.reset);
-    tester.view.devicePixelRatio = 2;
-    tester.view.physicalSize = const Size(390, 844) * 2;
+    phoneScreen(tester);
   }
 
   Future<void> tapText(WidgetTester tester, String text) async {
@@ -53,8 +52,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> login(WidgetTester tester, String pin) async {
-    await tester.pumpWidget(WaiterApp(repo: phone, sync: sync));
+  Future<void> login(
+    WidgetTester tester,
+    String pin, {
+    bool orders = true,
+  }) async {
+    await tester.pumpWidget(
+      WaiterApp(repo: phone, sync: sync, orders: orders),
+    );
     await tester.pumpAndSettle();
     for (final d in pin.split('')) {
       await tapText(tester, d);
@@ -226,5 +231,17 @@ void main() {
     expect(find.text('Nova narudžba · Narudžba 3'), findsOneWidget);
     await tapText(tester, 'Nova narudžba · Narudžba 3');
     expect(find.text('Šank · 3 narudžbe čekaju'), findsOneWidget);
+  });
+
+  testWidgets('na računaru bez narudžbi i konobar i šank idu na obračun', (
+    tester,
+  ) async {
+    await setUpPhone(tester);
+    await login(tester, '2222', orders: false);
+    expect(find.textContaining('narudžb'), findsNothing);
+    await tapText(tester, 'Započni smjenu');
+    expect(find.text('NARUDŽBA'), findsNothing);
+    expect(find.text('ULAZ'), findsOneWidget);
+    expect(find.text('STANJE'), findsOneWidget);
   });
 }

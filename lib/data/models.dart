@@ -383,6 +383,8 @@ class StockRow {
     this.portion = 1,
     this.imageId,
     this.unit = ItemUnit.g,
+    this.price = 0,
+    this.cost,
   });
 
   final String itemId;
@@ -392,6 +394,33 @@ class StockRow {
   final int portion;
   final String? imageId;
   final ItemUnit unit;
+
+  /// Prodajna cijena komada ili porcije, u feninzima.
+  final int price;
+
+  /// Nabavna cijena komada, ili 1 kg / 1 l za kafu i točeno; null kad nije upisana.
+  final int? cost;
+
+  /// Zaliha koja se broji u vrijednost: manjak u minusu ne smanjuje vrijednost robe.
+  int get _onHand => qty < 0 ? 0 : qty;
+
+  /// Cijelih porcija na zalihi (kafa, točeno) ili komada.
+  int get units => kind == ItemKind.counter
+      ? (portion > 0 ? _onHand ~/ portion : 0)
+      : _onHand;
+
+  /// Koliko je roba na zalihi plaćena, po sadašnjoj nabavnoj cijeni.
+  int? get costValue => cost == null
+      ? null
+      : kind == ItemKind.counter
+      ? (_onHand * cost! / 1000).round()
+      : _onHand * cost!;
+
+  /// Koliko se za robu na zalihi dobije kad se proda po sadašnjoj cijeni.
+  int get saleValue => units * price;
+
+  /// Zarada kad se zaliha proda; null bez nabavne cijene.
+  int? get profit => costValue == null ? null : saleValue - costValue!;
 }
 
 /// Stanje lokala nakon zadnje zaključene smjene; [shift] je null dok smjene nije bilo.

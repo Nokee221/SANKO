@@ -20,6 +20,20 @@ import 'support/fake_backend.dart';
 
 final _shots = Platform.environment['SANKO_SHOTS'] == '1';
 
+/// Sa SANKO_DESKTOP=1 ekrani konobara se snimaju u prozoru računara, u test/shots/racunar/.
+final _desktop = Platform.environment['SANKO_DESKTOP'] == '1';
+
+/// Ekran telefona, ili prozor na računaru.
+void _phoneScreen(WidgetTester tester) {
+  if (_desktop) {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+  } else {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(390, 844) * 2;
+  }
+}
+
 Future<void> _loadFonts() async {
   final dir =
       '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
@@ -43,7 +57,7 @@ Future<void> _shot(String name) async {
   if (!_shots) return;
   await expectLater(
     find.byType(MaterialApp),
-    matchesGoldenFile('shots/$name.png'),
+    matchesGoldenFile(_desktop ? 'shots/racunar/$name.png' : 'shots/$name.png'),
   );
 }
 
@@ -104,8 +118,7 @@ void main() {
       await serverDb.close();
     });
     addTearDown(tester.view.reset);
-    tester.view.devicePixelRatio = 2;
-    tester.view.physicalSize = const Size(390, 844) * 2;
+    _phoneScreen(tester);
 
     // Slike se dekodiraju izvan lažnog sata testa; ovo im daje vremena prije snimka.
     Future<void> settleImages() async {
@@ -448,8 +461,7 @@ void main() {
         await serverDb.close();
       });
       addTearDown(tester.view.reset);
-      tester.view.devicePixelRatio = 2;
-      tester.view.physicalSize = const Size(390, 844) * 2;
+      _phoneScreen(tester);
 
       Future<void> tapText(String text) async {
         await tester.tap(find.text(text).last);

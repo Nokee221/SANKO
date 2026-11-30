@@ -43,7 +43,7 @@ class AdminApp extends StatelessWidget {
   /// Telefon gazde: stranice sa navigacijom na dnu umjesto bočne trake.
   final bool mobile;
 
-  /// Na telefonu: prelazak na aplikaciju za konobara.
+  /// Prelazak na prijavu konobara i šanka na istom uređaju.
   final VoidCallback? onSwitchToWaiter;
 
   @override
@@ -101,22 +101,37 @@ class AdminApp extends StatelessWidget {
       key: ValueKey(venue.id),
       venueName: venue.name,
       header: VenueCard(session: session),
-      footer: _Footer(session: session),
+      footer: _Footer(session: session, onSwitchToWaiter: onSwitchToWaiter),
     );
   }
 }
 
 /// Dno bočne trake: e-mail, promjena lozinke i odjava.
 class _Footer extends StatelessWidget {
-  const _Footer({required this.session});
+  const _Footer({required this.session, this.onSwitchToWaiter});
 
   final AdminSession session;
+
+  /// Računar koji dijele gazda i radnici: prelazak na prijavu PIN-om.
+  final VoidCallback? onSwitchToWaiter;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (onSwitchToWaiter != null) ...[
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: Colors.white24),
+            ),
+            onPressed: onSwitchToWaiter,
+            icon: const Icon(Icons.local_bar_outlined, size: 18),
+            label: const Text('Konobar i šank'),
+          ),
+          const SizedBox(height: 10),
+        ],
         Row(
           children: [
             const SizedBox(width: 8),

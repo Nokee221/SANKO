@@ -8,7 +8,7 @@ import 'scope.dart';
 import 'waiter_gate.dart';
 
 /// Prvi ekran nakon prijave: šank vidi narudžbe. Konobar prvo započinje smjenu,
-/// pa onda bira narudžbu ili obračun.
+/// pa onda bira narudžbu ili obračun. Bez narudžbi odmah ide obračun.
 class WorkerHome extends StatelessWidget {
   const WorkerHome({super.key, required this.worker});
 
@@ -16,6 +16,8 @@ class WorkerHome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Bez narudžbi (računar) i konobar i šank vode samo obračun smjene.
+    if (!WaiterOptions.ordersOf(context)) return WaiterGate(worker: worker);
     if (worker.role == WorkerRole.sank) return SankScreen(worker: worker);
     return Loader<Shift?>(
       load: (repo) => repo.openShift(),
@@ -32,7 +34,7 @@ class WorkerHome extends StatelessWidget {
       body: Column(
         children: [
           WaiterHeader(name: worker.name),
-          Expanded(
+          ReadableExpanded(
             child: SafeArea(
               top: false,
               child: Padding(

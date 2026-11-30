@@ -613,6 +613,8 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
             portion: i.portion,
             imageId: i.imageId,
             unit: i.unit,
+            price: i.price,
+            cost: i.cost,
           ),
       ],
     );

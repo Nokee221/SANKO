@@ -1,6 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme.dart';
+
+/// Cifre sa numeričkog dijela tastature, i kad je Num Lock ugašen.
+final _numpad = {
+  LogicalKeyboardKey.numpad0: '0',
+  LogicalKeyboardKey.numpad1: '1',
+  LogicalKeyboardKey.numpad2: '2',
+  LogicalKeyboardKey.numpad3: '3',
+  LogicalKeyboardKey.numpad4: '4',
+  LogicalKeyboardKey.numpad5: '5',
+  LogicalKeyboardKey.numpad6: '6',
+  LogicalKeyboardKey.numpad7: '7',
+  LogicalKeyboardKey.numpad8: '8',
+  LogicalKeyboardKey.numpad9: '9',
+};
 
 /// Velika brojčana tastatura; koristi se za PIN i za unos količina.
 class NumberPad extends StatelessWidget {
@@ -10,6 +25,7 @@ class NumberPad extends StatelessWidget {
     required this.onBackspace,
     this.cornerLabel,
     this.onCorner,
+    this.onEnter,
     this.dark = false,
   });
 
@@ -19,6 +35,9 @@ class NumberPad extends StatelessWidget {
   /// Dugme u donjem lijevom uglu, npr. predznak.
   final String? cornerLabel;
   final VoidCallback? onCorner;
+
+  /// Tipka Enter na tastaturi računara, npr. potvrda unosa.
+  final VoidCallback? onEnter;
 
   /// Tipke za tamnu podlogu.
   final bool dark;
@@ -62,6 +81,41 @@ class NumberPad extends StatelessWidget {
     );
     Widget digit(String d) => key(Text(d), () => onDigit(d));
 
+    // Na računaru se kuca i tastaturom: cifre, Backspace, minus za predznak i Enter.
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (event is KeyUpEvent) return KeyEventResult.ignored;
+        final key = event.logicalKey;
+        final char = event.character;
+        final digit =
+            _numpad[key] ??
+            (char != null && RegExp(r'^[0-9]$').hasMatch(char) ? char : null);
+        if (digit != null) {
+          onDigit(digit);
+        } else if (key == LogicalKeyboardKey.backspace) {
+          onBackspace();
+        } else if ((char == '-' || key == LogicalKeyboardKey.numpadSubtract) &&
+            onCorner != null) {
+          onCorner!();
+        } else if ((key == LogicalKeyboardKey.enter ||
+                key == LogicalKeyboardKey.numpadEnter) &&
+            onEnter != null &&
+            event is KeyDownEvent) {
+          onEnter!();
+        } else {
+          return KeyEventResult.ignored;
+        }
+        return KeyEventResult.handled;
+      },
+      child: _keys(digit, key),
+    );
+  }
+
+  Widget _keys(
+    Widget Function(String) digit,
+    Widget Function(Widget, VoidCallback) key,
+  ) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -163,6 +217,14 @@ class _QtyPadState extends State<_QtyPad> {
     });
   }
 
+  void _confirm() {
+    if (_digits.isEmpty) return;
+    Navigator.pop(
+      context,
+      QtyResult(int.parse(_digits) * (_negative ? -1 : 1)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -236,7 +298,10 @@ class _QtyPadState extends State<_QtyPad> {
                   onDigit: _onDigit,
                   onBackspace: _onBackspace,
                   cornerLabel: widget.allowNegative ? '+/−' : null,
-                  onCorner: () => setState(() => _negative = !_negative),
+                  onCorner: widget.allowNegative
+                      ? () => setState(() => _negative = !_negative)
+                      : null,
+                  onEnter: _confirm,
                 ),
                 const SizedBox(height: 10),
                 Row(
@@ -266,14 +331,7 @@ class _QtyPadState extends State<_QtyPad> {
                               backgroundColor: widget.color,
                               foregroundColor: Colors.white,
                             ),
-                            onPressed: _digits.isEmpty
-                                ? null
-                                : () => Navigator.pop(
-                                    context,
-                                    QtyResult(
-                                      int.parse(_digits) * (_negative ? -1 : 1),
-                                    ),
-                                  ),
+                            onPressed: _digits.isEmpty ? null : _confirm,
                             child: const Text('Potvrdi'),
                           ),
                         ),

@@ -7,6 +7,20 @@ import 'package:flutter_test/flutter_test.dart';
 /// Snimci ekrana se prave samo sa SANKO_SHOTS=1 i --update-goldens.
 final shotsEnabled = Platform.environment['SANKO_SHOTS'] == '1';
 
+/// Sa SANKO_DESKTOP=1 ekrani se snimaju u prozoru računara, u test/shots/racunar/.
+final desktopShots = Platform.environment['SANKO_DESKTOP'] == '1';
+
+/// Ekran telefona, ili prozor na računaru.
+void phoneScreen(WidgetTester tester) {
+  if (desktopShots) {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+  } else {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(390, 844) * 2;
+  }
+}
+
 /// Učitava Manrope i ikone, da snimci izgledaju kao na telefonu.
 Future<void> loadShotFonts() async {
   final dir =
@@ -32,6 +46,8 @@ Future<void> shot(String name) async {
   if (!shotsEnabled) return;
   await expectLater(
     find.byType(MaterialApp),
-    matchesGoldenFile('shots/$name.png'),
+    matchesGoldenFile(
+      desktopShots ? 'shots/racunar/$name.png' : 'shots/$name.png',
+    ),
   );
 }

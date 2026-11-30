@@ -10,6 +10,44 @@ abstract final class ModeColors {
   static const narudzba = Color(0xFF0E7C7B);
 }
 
+/// Sadržaj ekrana konobara ne šire od [maxWidth], na sredini. Na telefonu nema razlike,
+/// a u prozoru računara forme i dugmad ne idu od ruba do ruba.
+class ReadableWidth extends StatelessWidget {
+  const ReadableWidth({super.key, required this.child, this.maxWidth = 720});
+
+  final Widget child;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    // heightFactor 1: visina je visina sadržaja, pa i dugme na dnu ekrana ostaje nisko.
+    // Širina je zadana, da se dugmad i polja i dalje šire do ruba svog prostora.
+    return LayoutBuilder(
+      builder: (context, constraints) => Align(
+        alignment: Alignment.topCenter,
+        heightFactor: 1,
+        child: SizedBox(
+          width: constraints.maxWidth < maxWidth
+              ? constraints.maxWidth
+              : maxWidth,
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// [Expanded] u stupcu ekrana, sa sadržajem ne širim od [ReadableWidth].
+class ReadableExpanded extends StatelessWidget {
+  const ReadableExpanded({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Expanded(child: ReadableWidth(child: child));
+}
+
 /// Učitava podatke iz izvora [S] i ponovo ih učitava nakon svake njegove promjene.
 /// Dok traje novo učitavanje ostaje prikazan prethodni rezultat.
 abstract class ScopedLoader<S, T> extends StatefulWidget {

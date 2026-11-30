@@ -25,11 +25,14 @@ class PhoneRoleScope extends InheritedWidget {
   bool updateShouldNotify(PhoneRoleScope oldWidget) => false;
 }
 
-/// Prvo pokretanje na telefonu: izbor između aplikacije za konobara i za gazdu.
+/// Prvo pokretanje na telefonu ili računaru: izbor između aplikacije za konobara i za gazdu.
 class RoleScreen extends StatelessWidget {
-  const RoleScreen({super.key, required this.onPick});
+  const RoleScreen({super.key, required this.onPick, this.desktop = false});
 
   final ValueChanged<PhoneRole> onPick;
+
+  /// Računar umjesto telefona.
+  final bool desktop;
 
   @override
   Widget build(BuildContext context) {
@@ -48,17 +51,21 @@ class RoleScreen extends StatelessWidget {
                   children: [
                     const Wordmark(),
                     const SizedBox(height: 12),
-                    const Text(
-                      'Ko koristi ovaj telefon?',
+                    Text(
+                      desktop
+                          ? 'Ko koristi ovaj računar?'
+                          : 'Ko koristi ovaj telefon?',
                       style: TextStyle(color: Colors.white70, fontSize: 17),
                     ),
                     const SizedBox(height: 32),
                     _RoleCard(
                       icon: Icons.local_bar_outlined,
-                      title: 'Konobar',
-                      text:
-                          'Ulaz, rashod, brojanje i predaja na kraju smjene. '
-                          'Prijava kodom lokala i PIN-om.',
+                      title: desktop ? 'Konobar i šank' : 'Konobar',
+                      text: desktop
+                          ? 'Ulaz, rashod, brojanje i predaja na kraju smjene. '
+                                'Prijava kodom lokala i PIN-om.'
+                          : 'Ulaz, rashod, brojanje i predaja na kraju smjene. '
+                                'Prijava kodom lokala i PIN-om.',
                       onTap: () => onPick(PhoneRole.waiter),
                     ),
                     const SizedBox(height: 14),

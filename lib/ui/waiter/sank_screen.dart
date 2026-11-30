@@ -201,7 +201,7 @@ class _SankScreenState extends State<SankScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Text(_error!, style: const TextStyle(fontSize: 15)),
           ),
-        Expanded(
+        ReadableExpanded(
           child: RefreshIndicator(
             onRefresh: _load,
             child: _orders == null

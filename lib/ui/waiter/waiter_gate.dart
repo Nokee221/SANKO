@@ -471,7 +471,7 @@ class _Home extends StatelessWidget {
               const _SyncPill(),
             ],
           ),
-          Expanded(
+          ReadableExpanded(
             child: Loader<_HomeData>(
               load: (repo) async => _HomeData(
                 await repo.obracunForShift(shift.id),
@@ -819,7 +819,7 @@ class _Summary extends StatelessWidget {
                   ),
                 ),
               ),
-              Expanded(
+              ReadableExpanded(
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [

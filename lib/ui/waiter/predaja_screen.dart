@@ -141,6 +141,7 @@ class _PredajaScreenState extends State<PredajaScreen> {
             : handover.cash + handover.card - total;
         final anomalies = obracun.lines.where((l) => l.hasAnomaly).toList();
         return ModeScaffold(
+          narrow: true,
           title: 'PREDAJA',
           subtitle: 'Kuhinja i novac na kraju smjene',
           icon: Icons.payments_outlined,

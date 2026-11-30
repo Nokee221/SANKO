@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../data/errors.dart';
 import '../common.dart';
+import '../role_screen.dart';
 import '../theme.dart';
 import 'number_pad.dart';
 import 'scope.dart';
@@ -156,6 +157,17 @@ class _PinScreenState extends State<PinScreen> {
                       ),
                       child: Text('Promijeni lokal (${sync.venueCode})'),
                     ),
+                    // Isti uređaj koristi i gazda (npr. jedan računar na šanku).
+                    if (PhoneRoleScope.maybeOf(context) case final roles?)
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => roles.switchTo(PhoneRole.owner),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white54,
+                        ),
+                        child: const Text('Gazda? Prijava e-mailom'),
+                      ),
                   ],
                 ),
               ),

@@ -21,6 +21,7 @@ class ModeScaffold extends StatelessWidget {
     required this.color,
     required this.body,
     this.bottom,
+    this.narrow = false,
   });
 
   final String title;
@@ -29,6 +30,9 @@ class ModeScaffold extends StatelessWidget {
   final Color color;
   final Widget body;
   final Widget? bottom;
+
+  /// Forma, ne mreža artikala: u prozoru računara ostaje uska, na sredini.
+  final bool narrow;
 
   @override
   Widget build(BuildContext context) {
@@ -81,13 +85,16 @@ class ModeScaffold extends StatelessWidget {
           ),
         ),
       ),
-      body: body,
+      body: narrow ? ReadableWidth(child: body) : body,
       bottomNavigationBar: bottom == null
           ? null
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: bottom,
+                // Širina kartica iznad, koje imaju razmak od 16 sa svake strane.
+                child: narrow
+                    ? ReadableWidth(maxWidth: 720 - 32, child: bottom!)
+                    : bottom,
               ),
             ),
     );
