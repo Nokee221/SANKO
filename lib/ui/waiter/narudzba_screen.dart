@@ -35,6 +35,10 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
 
   VenueTable? _table;
 
+  /// Koliko se čega još može naručiti iz stanja smjene; artikal kojeg nema ovdje
+  /// se ne provjerava (npr. uređaj ne vodi smjenu).
+  Map<String, int> _left = const {};
+
   /// Količina po stavci (artikal sa izborom), redom kako su kucane.
   final Map<CartKey, int> _cart = {};
   String? _note;
@@ -68,11 +72,14 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
   Future<void> _load() async {
     setState(() => _loadError = null);
     try {
-      final (menu, images) = await SyncScope.of(context).menu(widget.worker);
+      final sync = SyncScope.of(context);
+      final (menu, images) = await sync.menu(widget.worker);
+      final left = await sync.portionsLeft();
       if (!mounted) return;
       setState(() {
         _menu = menu;
         _images = images;
+        _left = left;
         if (_table != null &&
             _table != _noTable &&
             !menu.tables.any((t) => t.id == _table!.id)) {
@@ -87,6 +94,21 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
   /// Tap dodaje komad; kod kafe i čaja prvo se biraju izbori.
   Future<void> _add(MenuItem item) async {
     if (_unsure) return _locked();
+    final left = _left[item.id];
+    if (left != null && _countOf(item.id) >= left) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              left == 0
+                  ? '${item.name}: nema na stanju.'
+                  : '${item.name}: na stanju je još samo $left.',
+            ),
+          ),
+        );
+      return;
+    }
     final choices = <String>[];
     final steps = optionsFor(item.name);
     for (final (i, step) in steps.indexed) {
@@ -144,11 +166,36 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
     if (note != null) setState(() => _note = note.trim().isEmpty ? null : note);
   }
 
+  /// Artikli iz korpe kojih nema dovoljno na stanju; null kad je sve u redu.
+  String? _shortage(Map<String, int> left) {
+    final names = {for (final i in _menu!.items) i.id: i.name};
+    final short = [
+      for (final id in {for (final k in _cart.keys) k.itemId})
+        if (left[id] case final l? when _countOf(id) > l)
+          l == 0
+              ? '${names[id]}: nema na stanju'
+              : '${names[id]}: na stanju je još samo $l',
+    ];
+    return short.isEmpty ? null : short.join('\n');
+  }
+
   Future<void> _send() async {
     final messenger = ScaffoldMessenger.of(context);
     final sync = SyncScope.of(context);
     setState(() => _sending = true);
     try {
+      // Ponovljeno slanje je možda već na šanku, pa bi se samo sebi oduzelo.
+      if (!_unsure) {
+        // Drugi uređaj je možda u međuvremenu naručio isti artikal.
+        final left = await sync.portionsLeft();
+        if (!mounted) return;
+        setState(() => _left = left);
+        final shortage = _shortage(left);
+        if (shortage != null) {
+          await showError(context, 'Narudžba nije poslana.\n$shortage');
+          return;
+        }
+      }
       final order = await sync.placeOrder(
         widget.worker,
         NewOrder(
@@ -260,14 +307,17 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
       gridDelegate: itemGridDelegate(withImages: _images.isNotEmpty),
       children: [
         for (final item in menu.items)
-          ItemTile(
-            name: item.name,
-            image: item.imageId == null ? null : _images[item.imageId],
-            color: ModeColors.narudzba,
-            value: _countOf(item.id) == 0 ? null : '${_countOf(item.id)}',
-            note: fmtKm(item.price),
-            onTap: () => _add(item),
-            onLongPress: () => _removeLast(item),
+          Opacity(
+            opacity: _left[item.id] == 0 ? 0.4 : 1,
+            child: ItemTile(
+              name: item.name,
+              image: item.imageId == null ? null : _images[item.imageId],
+              color: ModeColors.narudzba,
+              value: _countOf(item.id) == 0 ? null : '${_countOf(item.id)}',
+              note: _left[item.id] == 0 ? 'Nema na stanju' : fmtKm(item.price),
+              onTap: () => _add(item),
+              onLongPress: () => _removeLast(item),
+            ),
           ),
       ],
     );

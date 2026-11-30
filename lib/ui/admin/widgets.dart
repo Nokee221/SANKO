@@ -66,10 +66,13 @@ class PageHeader extends StatelessWidget {
 }
 
 extension on PageHeader {
-  /// Telefon: naslov sa dugmetom nazad kad je stranica otvorena iz menija, a
-  /// kontrole u redu ispod koji se pomjera vodoravno.
+  /// Telefon: naslov sa dugmetom nazad kad je stranica otvorena preko druge, ili
+  /// sa dugmetom za bočni meni; kontrole su u redu ispod koji se pomjera vodoravno.
   Widget _compact(BuildContext context, TextStyle style) {
     final canPop = ModalRoute.of(context)?.canPop ?? false;
+    final scaffold = Scaffold.maybeOf(context);
+    final menu = !canPop && (scaffold?.hasDrawer ?? false);
+    final leading = canPop || menu;
     // Razmaknica nema smisla u redu bez kraja.
     final controls = children.where((w) => w is! Spacer).toList();
     // Same ikone (npr. osvježi) stanu desno od naslova.
@@ -78,13 +81,21 @@ extension on PageHeader {
     return SafeArea(
       bottom: false,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(canPop ? 4 : 16, 12, 16, 12),
+        padding: EdgeInsets.fromLTRB(leading ? 4 : 16, 12, 16, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                if (canPop) const BackButton(),
+                if (canPop)
+                  const BackButton()
+                else if (menu)
+                  IconButton(
+                    tooltip: 'Meni',
+                    icon: const Icon(Icons.menu),
+                    color: SankoColors.ink,
+                    onPressed: scaffold!.openDrawer,
+                  ),
                 Expanded(
                   child: Text(
                     title,
@@ -99,7 +110,7 @@ extension on PageHeader {
               const SizedBox(height: 10),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                padding: EdgeInsets.only(left: canPop ? 12 : 0),
+                padding: EdgeInsets.only(left: leading ? 12 : 0),
                 child: Row(children: controls),
               ),
             ],

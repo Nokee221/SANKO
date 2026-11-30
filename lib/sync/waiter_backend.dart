@@ -50,6 +50,9 @@ abstract interface class WaiterBackend {
   /// Smjena koje na serveru nema (npr. obrisani probni podaci) vraća se kao zaključena sada.
   Future<DateTime?> shiftClosedAt(String shiftId);
 
+  /// Da li server još ima smjenu; gazda je može obrisati sa svim obračunima.
+  Future<bool> shiftExists(String shiftId);
+
   /// Slike iz kataloga po oznakama.
   Future<List<CatalogImage>> fetchImages(List<String> ids);
 
@@ -68,4 +71,7 @@ abstract interface class WaiterBackend {
 
   /// Šank označava narudžbu kao gotovu, ili je vraća ako je povučena greškom.
   Future<void> setOrderDone(String orderId, {required bool done});
+
+  /// Koliko je čega naručeno u lokalu od početka smjene, sa svih telefona, po artiklu.
+  Future<Map<String, int>> fetchShiftOrdered(String shiftId);
 }

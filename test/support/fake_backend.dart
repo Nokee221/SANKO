@@ -102,6 +102,18 @@ class FakeBackend implements WaiterBackend {
   }
 
   @override
+  Future<bool> shiftExists(String shiftId) async {
+    _requireNetwork();
+    final rows = await db.query(
+      'shifts',
+      columns: ['id'],
+      where: 'id = ?',
+      whereArgs: [shiftId],
+    );
+    return rows.isNotEmpty;
+  }
+
+  @override
   Future<DateTime?> shiftClosedAt(String shiftId) async {
     _requireNetwork();
     final rows = await db.query(
@@ -309,6 +321,25 @@ class FakeBackend implements WaiterBackend {
       for (final o in orders.reversed)
         if (o.workerName == name) o,
     ];
+  }
+
+  @override
+  Future<Map<String, int>> fetchShiftOrdered(String shiftId) async {
+    _requireNetwork();
+    // Kao server: smjena koju je gazda obrisao javlja grešku.
+    if (!await shiftExists(shiftId)) throw SankoException('Smjena ne postoji.');
+    final shift = await server.shiftById(shiftId);
+    final totals = <String, int>{};
+    for (final o in orders) {
+      if (o.createdAt.isBefore(shift.openedAt)) continue;
+      if (shift.closedAt != null && o.createdAt.isAfter(shift.closedAt!)) {
+        continue;
+      }
+      for (final l in o.lines) {
+        totals[l.itemId] = (totals[l.itemId] ?? 0) + l.qty;
+      }
+    }
+    return totals;
   }
 
   @override

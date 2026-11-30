@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -13,7 +14,9 @@ import 'predaja_screen.dart';
 import 'scope.dart';
 import 'ulaz_screen.dart';
 
-/// Ostatak na kraju smjene, po artiklu (kafa: prodane porcije). Kad je uneseno sve, slijedi predaja i zaključenje.
+/// Prodano u smjeni, po artiklu; ostatak se računa sam. Uz narudžbe je prodano već
+/// popunjeno iz narudžbi od početka smjene, a artikal bez narudžbi ostaje na istom
+/// stanju; konobar pregleda, po potrebi ispravi, pa slijedi predaja i zaključenje.
 /// Zatvara se sa `true` ako je smjena zaključena.
 class StanjeScreen extends StatefulWidget {
   const StanjeScreen({super.key, required this.shiftId});
@@ -27,35 +30,119 @@ class StanjeScreen extends StatefulWidget {
 class _StanjeScreenState extends State<StanjeScreen> {
   bool _onlyMissing = false;
 
-  /// Za artikle na komad konobar broji koliko je ostalo; za kafu i točeno piće
-  /// upisuje koliko je porcija prodano, a grami ili mililitri se oduzmu sami.
-  Future<void> _edit(ObracunLine line) async {
+  /// Uz narudžbe se prodano puni iz narudžbi; na računaru (bez narudžbi) se kuca ručno.
+  late final bool _fromOrders = WaiterOptions.ordersOf(context);
+
+  /// Učitavanje narudžbi je u toku.
+  bool _loadingOrders = false;
+
+  /// Zašto narudžbe nisu učitane; null kad jesu.
+  String? _ordersError;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_fromOrders && !_started) {
+      _started = true;
+      _loadOrders();
+      // Narudžbe sa drugih uređaja stižu i dok je STANJE otvoreno.
+      _timer = Timer.periodic(
+        const Duration(seconds: 20),
+        (_) => _loadOrders(quiet: true),
+      );
+      _lifecycle = AppLifecycleListener(
+        onResume: () => _loadOrders(quiet: true),
+      );
+    }
+  }
+
+  bool _started = false;
+  Timer? _timer;
+  AppLifecycleListener? _lifecycle;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  /// Povlači narudžbe od početka smjene sa servera i upisuje ih kao prodano.
+  /// Sa [quiet] se ne prikazuje učitavanje, da tabela ne treperi.
+  Future<void> _loadOrders({bool quiet = false}) async {
+    if (_loadingOrders) return;
+    if (quiet) {
+      final error = await SyncScope.of(context).loadOrdered(widget.shiftId);
+      if (mounted && error != _ordersError) {
+        setState(() => _ordersError = error);
+      }
+      return;
+    }
+    setState(() => _loadingOrders = true);
+    final error = await SyncScope.of(context).loadOrdered(widget.shiftId);
+    if (!mounted) return;
+    setState(() {
+      _loadingOrders = false;
+      _ordersError = error;
+    });
+  }
+
+  /// Konobar upisuje koliko je prodao, a ostatak je stanje + ulaz − prodano. Kod kafe
+  /// i točenog pića upisuje porcije, a grami ili mililitri se oduzmu sami. Uz narudžbe
+  /// ovo je ispravka; "Obriši unos" vraća prodano iz narudžbi.
+  Future<void> _edit(
+    ObracunLine line,
+    ({int ordered, bool manual})? ordered,
+  ) async {
     final counter = line.kind == ItemKind.counter;
+    final stock = counter
+        ? '${fmtKm(line.price)} po porciji · na zalihi ${fmtQty(line.total, line.unit)} '
+              '(${fmtPortion(line.portion, line.unit)} po porciji)'
+        : line.received == 0
+        ? '${fmtKm(line.price)} po komadu · na šanku ${line.total}'
+        : '${fmtKm(line.price)} po komadu · na šanku ${line.total} '
+              '(${line.opening} + ulaz ${line.received})';
     final result = await showQtyPad(
       context,
-      mode: counter ? 'Prodano porcija' : 'Ostalo na šanku',
+      mode: counter ? 'Prodano porcija' : 'Prodano',
       itemName: line.name,
       color: ModeColors.stanje,
-      hint: counter
-          ? '${fmtKm(line.price)} po porciji · na zalihi ${fmtQty(line.total, line.unit)} '
-                '(${fmtPortion(line.portion, line.unit)} po porciji)'
-          : line.received == 0
-          ? 'Bilo na šanku ${line.total}'
-          : 'Bilo na šanku ${line.total} (${line.opening} + ulaz ${line.received})',
-      initial: counter ? line.consumed : line.closing,
+      hint: ordered == null ? stock : '$stock · iz narudžbi ${ordered.ordered}',
+      initial: line.consumed,
     );
     if (result == null || !mounted) return;
-    final repo = RepoScope.of(context);
     await guard(
       context,
-      () => counter
-          ? repo.setSoldQty(widget.shiftId, line.itemId, result.value)
-          : repo.setClosingQty(widget.shiftId, line.itemId, result.value),
+      () => RepoScope.of(
+        context,
+      ).setSoldQty(widget.shiftId, line.itemId, result.value),
     );
   }
 
-  /// Kad je sve uneseno, ide se na predaju; tamo se smjena zaključuje.
+  /// Kad je sve uneseno, ide se na predaju; tamo se smjena zaključuje. Uz narudžbe se
+  /// prije toga povuku i one poslane dok je ekran bio otvoren.
   Future<void> _toHandover() async {
+    if (_fromOrders) {
+      final repo = RepoScope.of(context);
+      final before = await repo.orderedForShift(widget.shiftId);
+      if (!mounted) return;
+      await _loadOrders();
+      final after = await repo.orderedForShift(widget.shiftId);
+      if (!mounted) return;
+      // Nova narudžba je promijenila prodano: konobar prvo vidi novo stanje.
+      final same =
+          before.length == after.length &&
+          after.entries.every((e) => before[e.key]?.ordered == e.value.ordered);
+      if (!same) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Stigle su nove narudžbe; prodano je osvježeno.'),
+          ),
+        );
+        return;
+      }
+    }
+    if (!mounted) return;
     final closed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(builder: (_) => PredajaScreen(shiftId: widget.shiftId)),
@@ -65,21 +152,40 @@ class _StanjeScreenState extends State<StanjeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Loader<(Obracun, Map<String, Uint8List>)>(
+    return Loader<
+      (
+        Obracun,
+        Map<String, Uint8List>,
+        Map<String, ({int ordered, bool manual})>,
+      )
+    >(
       load: (repo) async => (
         await repo.obracunForShift(widget.shiftId),
         await repo.lineImages(widget.shiftId),
+        await repo.orderedForShift(widget.shiftId),
       ),
       builder: (context, loaded) {
-        final (obracun, images) = loaded;
+        final (obracun, images, ordered) = loaded;
         final lines = obracun.lines;
         final missing = lines.where((l) => l.closing == null).length;
         final shown = _onlyMissing
             ? lines.where((l) => l.closing == null).toList()
             : lines;
+        final notice = !_fromOrders
+            ? null
+            : _loadingOrders
+            ? 'Učitavaju se narudžbe…'
+            : _ordersError ??
+                  (missing > 0
+                      ? 'Za artikle bez broja naručeno je više nego što je bilo na '
+                            'stanju. Neka gazda doda robu u Artiklima (Dodaj na '
+                            'stanje), pa osvježite; ili upišite prodano.'
+                      : null);
         return ModeScaffold(
           title: 'STANJE',
-          subtitle: 'Koliko je ostalo na kraju smjene',
+          subtitle: _fromOrders
+              ? 'Prodano iz narudžbi; provjerite i potvrdite'
+              : 'Koliko je prodano u smjeni',
           icon: Icons.fact_check_outlined,
           color: ModeColors.stanje,
           bottom: ModeButton(
@@ -137,10 +243,33 @@ class _StanjeScreenState extends State<StanjeScreen> {
                   ],
                 ),
               ),
+              if (notice != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _loadingOrders ? Icons.sync : Icons.info_outline,
+                        size: 18,
+                        color: ModeColors.stanje,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          notice,
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               Expanded(
                 child: RefreshIndicator(
                   color: ModeColors.stanje,
-                  onRefresh: () => refreshWithMessage(context, quiet: true),
+                  onRefresh: () async {
+                    await refreshWithMessage(context, quiet: true);
+                    if (_fromOrders && context.mounted) await _loadOrders();
+                  },
                   child: GridView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(16),
@@ -153,13 +282,13 @@ class _StanjeScreenState extends State<StanjeScreen> {
                           name: l.name,
                           image: images[l.itemId],
                           color: ModeColors.stanje,
-                          value: l.kind == ItemKind.counter
-                              ? l.consumed?.toString()
-                              : l.closing?.toString(),
-                          note: l.kind == ItemKind.counter
+                          value: l.consumed?.toString(),
+                          note: ordered[l.itemId]?.manual ?? false
+                              ? 'ispravljeno'
+                              : l.kind == ItemKind.counter
                               ? 'prodane porcije'
                               : null,
-                          onTap: () => _edit(l),
+                          onTap: () => _edit(l, ordered[l.itemId]),
                         ),
                     ],
                   ),

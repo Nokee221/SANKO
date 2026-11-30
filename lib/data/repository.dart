@@ -369,7 +369,11 @@ class Repository extends ChangeNotifier implements AdminData {
     }
     await _db.update(
       'shift_lines',
-      {'closing_qty': qty, 'sold_qty': null},
+      {
+        'closing_qty': qty,
+        'sold_qty': null,
+        'sold_manual': qty == null ? 0 : 1,
+      },
       where: 'shift_id = ? AND item_id = ?',
       whereArgs: [shiftId, itemId],
     );
@@ -407,13 +411,107 @@ class Repository extends ChangeNotifier implements AdminData {
         );
       }
     }
+    // Ručni unos ostaje i kad stignu nove narudžbe; brisanje vraća prodano iz narudžbi.
     await _db.update(
       'shift_lines',
-      {'closing_qty': closing, 'sold_qty': sold},
+      {
+        'closing_qty': closing,
+        'sold_qty': sold,
+        'sold_manual': sold == null ? 0 : 1,
+      },
       where: 'shift_id = ? AND item_id = ?',
       whereArgs: [shiftId, itemId],
     );
     await _changed(shiftId);
+  }
+
+  /// Upisuje koliko je čega naručeno od početka smjene ([ordered] po artiklu; artikal
+  /// kojeg nema nije naručen). Za artikle koje konobar nije ručno ispravio to postaje
+  /// prodano, a ostatak stanje + ulaz − prodano; artikal bez narudžbi ostaje na istom
+  /// stanju. Ako bi ostatak pao ispod nule, unos ostaje prazan da ga konobar riješi.
+  Future<void> setOrdered(String shiftId, Map<String, int> ordered) async {
+    if ((await shiftById(shiftId)).isClosed) return;
+    var changed = false;
+    await _db.transaction((txn) async {
+      final lines = await txn.query(
+        'shift_lines',
+        columns: ['item_id', 'ordered_qty'],
+        where: 'shift_id = ?',
+        whereArgs: [shiftId],
+      );
+      for (final l in lines) {
+        final qty = ordered[l['item_id']] ?? 0;
+        if (l['ordered_qty'] == qty) continue;
+        await txn.update(
+          'shift_lines',
+          {'ordered_qty': qty},
+          where: 'shift_id = ? AND item_id = ?',
+          whereArgs: [shiftId, l['item_id']],
+        );
+        changed = true;
+      }
+    });
+    if (changed || await _applyOrdered(shiftId) > 0) await _changed(shiftId);
+  }
+
+  /// Prodano iz narudžbi za artikle bez ručnog unosa; vraća broj promijenjenih redova.
+  Future<int> _applyOrdered(String shiftId) async {
+    const t = 'shift_lines';
+    const auto =
+        '$t.shift_id = ? AND $t.ordered_qty IS NOT NULL AND $t.sold_manual = 0 AND '
+        '(SELECT s.closed_at FROM shifts s WHERE s.id = $t.shift_id) IS NULL';
+    final closing =
+        '($t.opening_qty + ${_receivedOf(t)} - $t.ordered_qty * $t.portion)';
+    final dropped = await _db.rawUpdate(
+      'UPDATE $t SET closing_qty = NULL, sold_qty = NULL '
+      'WHERE $auto AND $closing < 0 AND sold_qty IS NOT NULL',
+      [shiftId],
+    );
+    final updated = await _db.rawUpdate(
+      'UPDATE $t SET sold_qty = ordered_qty, closing_qty = $closing '
+      'WHERE $auto AND $closing >= 0 '
+      'AND (sold_qty IS NOT ordered_qty OR closing_qty IS NOT $closing)',
+      [shiftId],
+    );
+    return dropped + updated;
+  }
+
+  /// Za narudžbu: koliko se komada ili porcija svakog artikla još može naručiti u
+  /// smjeni, iz stanja na početku, ulaza i do sada naručenog. Nikad manje od nule.
+  Future<Map<String, int>> portionsLeft(String shiftId) async {
+    const t = 'shift_lines';
+    final rows = await _db.rawQuery(
+      'SELECT $t.item_id, $t.portion, '
+      '$t.opening_qty + ${_receivedOf(t)} - COALESCE($t.ordered_qty, 0) * $t.portion AS qty '
+      'FROM $t WHERE $t.shift_id = ?',
+      [shiftId],
+    );
+    return {
+      for (final r in rows)
+        r['item_id'] as String: (r['qty'] as int) <= 0
+            ? 0
+            : (r['qty'] as int) ~/ (r['portion'] as int),
+    };
+  }
+
+  /// Za ekran STANJE: koliko je naručeno i je li konobar prodano ispravio, po artiklu.
+  /// Prazno dok narudžbe nisu učitane.
+  Future<Map<String, ({int ordered, bool manual})>> orderedForShift(
+    String shiftId,
+  ) async {
+    final rows = await _db.query(
+      'shift_lines',
+      columns: ['item_id', 'ordered_qty', 'sold_manual'],
+      where: 'shift_id = ? AND ordered_qty IS NOT NULL',
+      whereArgs: [shiftId],
+    );
+    return {
+      for (final r in rows)
+        r['item_id'] as String: (
+          ordered: r['ordered_qty'] as int,
+          manual: r['sold_manual'] == 1,
+        ),
+    };
   }
 
   /// Zaključeni ulazi artikla u smjeni; [t] je naziv ili oznaka tabele shift_lines.
@@ -602,6 +700,7 @@ class Repository extends ChangeNotifier implements AdminData {
   /// Povećava reviziju smjene, po kojoj sinhronizacija zna da ima šta poslati.
   Future<void> _changed(String shiftId) async {
     await _recomputeFromSold(shiftId);
+    await _applyOrdered(shiftId);
     await _db.rawUpdate('UPDATE shifts SET dirty = dirty + 1 WHERE id = ?', [
       shiftId,
     ]);
@@ -763,6 +862,33 @@ class Repository extends ChangeNotifier implements AdminData {
           ),
         ),
     ];
+  }
+
+  @override
+  Future<void> addOpeningStock(String itemId, int qty) async {
+    if (qty <= 0) throw SankoException('Količina mora biti veća od nule.');
+    await _db.transaction((txn) async {
+      final closed = await txn.rawQuery(
+        'SELECT 1 FROM shift_lines l JOIN shifts s ON s.id = l.shift_id '
+        'WHERE l.item_id = ? AND s.closed_at IS NOT NULL LIMIT 1',
+        [itemId],
+      );
+      if (closed.isNotEmpty) {
+        throw SankoException(
+          'Artikal već ima zaključenu smjenu; osvježite stranicu i pokušajte ponovo.',
+        );
+      }
+      await txn.rawUpdate(
+        'UPDATE items SET initial_qty = initial_qty + ? WHERE id = ?',
+        [qty, itemId],
+      );
+      await txn.rawUpdate(
+        'UPDATE shift_lines SET opening_qty = opening_qty + ? WHERE item_id = ? '
+        'AND shift_id IN (SELECT id FROM shifts WHERE closed_at IS NULL)',
+        [qty, itemId],
+      );
+    });
+    notifyListeners();
   }
 
   @override
@@ -1397,7 +1523,8 @@ class Repository extends ChangeNotifier implements AdminData {
       );
     }
     // Gazda je možda promijenio početno stanje; prodano ostaje kako ga je konobar upisao.
-    if (await _recomputeFromSold(remote.id) > 0) {
+    if (await _recomputeFromSold(remote.id) + await _applyOrdered(remote.id) >
+        0) {
       await _changed(remote.id);
     } else if (changed) {
       notifyListeners();

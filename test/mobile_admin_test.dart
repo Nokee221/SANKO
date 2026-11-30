@@ -190,6 +190,15 @@ void main() {
       await settle();
     }
 
+    // Stranice se biraju u bočnom meniju, kao na računaru.
+    Future<void> go(String page) async {
+      await tester.tap(find.byTooltip('Meni'));
+      await settle();
+      await tap(
+        find.descendant(of: find.byType(Drawer), matching: find.text(page)),
+      );
+    }
+
     await tester.pumpWidget(
       SankoMaterialApp(
         builder: (context, child) => AdminScope(data: repo, child: child!),
@@ -225,7 +234,7 @@ void main() {
     await tap(find.text('Odustani'));
 
     // Izvještaj.
-    await tap(find.text('Izvještaj'));
+    await go('Izvještaj');
     await _shot('06_izvjestaj');
     await scrollTo(find.text('Po konobaru'));
     await scrollTo(find.text('Bakir'));
@@ -233,13 +242,13 @@ void main() {
     await _shot('07_izvjestaj_konobar');
 
     // Stanje nakon zadnje zaključene smjene.
-    await tap(find.text('Stanje'));
+    await go('Stanje');
     expect(find.textContaining('Ostalo nakon smjene'), findsOneWidget);
     expect(find.text('KOLA'), findsOneWidget);
     await _shot('08_stanje');
 
     // Artikli i dijalog artikla.
-    await tap(find.text('Artikli'));
+    await go('Artikli');
     expect(find.text('KAFA'), findsWidgets);
     await _shot('09_artikli');
     await tap(find.text('KOLA').first);
@@ -248,21 +257,36 @@ void main() {
     await _shot('10_artikal_dijalog');
     await tap(find.text('Odustani'));
 
-    // Više: Prosjek, Radnici, Stolovi.
-    await tap(find.text('Više'));
-    await _shot('11_vise');
-    await tap(find.text('Prosjek'));
+    // Gazda dodaje robu koja je stigla; sabira se sa stanjem.
+    await tap(
+      find.descendant(
+        of: find
+            .ancestor(of: find.text('KOLA').first, matching: find.byType(Row))
+            .first,
+        matching: find.byTooltip('Dodaj na stanje'),
+      ),
+    );
+    expect(find.text('Koliko je stiglo (komada)'), findsOneWidget);
+    await _shot('10b_dodaj_na_stanje');
+    await tap(find.text('Odustani'));
+
+    // Bočni meni: Prosjek, Radnici, Stolovi.
+    await tester.tap(find.byTooltip('Meni'));
+    await settle();
+    await _shot('11_meni');
+    await tap(
+      find.descendant(of: find.byType(Drawer), matching: find.text('Prosjek')),
+    );
     expect(find.textContaining('Zadnjih 30 dana:'), findsOneWidget);
     await _shot('12_prosjek');
-    await tap(find.byType(BackButton));
-    await tap(find.text('Radnici'));
+    await go('Radnici');
     expect(find.text('Bakir'), findsOneWidget);
     await _shot('13_radnici');
     await tap(find.text('Novi radnik'));
     await withKeyboard();
     await _shot('14_radnik_dijalog');
     await tap(find.text('Odustani'));
-    await tap(find.byType(BackButton));
+    await go('Stolovi');
     expect(find.text('Obavještenja'), findsNothing, reason: 'za sada skriveno');
   });
 

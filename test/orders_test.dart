@@ -5,6 +5,7 @@ import 'package:sanko/data/orders.dart';
 import 'package:sanko/data/repository.dart';
 import 'package:sanko/sync/waiter_sync.dart';
 import 'package:sanko/ui/format.dart';
+import 'package:sanko/ui/waiter/item_tile.dart';
 import 'package:sanko/waiter_app.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -182,6 +183,96 @@ void main() {
     expect(find.text('Poslano na šank: Narudžba 1'), findsOneWidget);
   });
 
+  testWidgets('artikal kojeg nema na stanju ne može se naručiti', (
+    tester,
+  ) async {
+    await setUpPhone(tester);
+    await tester.runAsync(() async {
+      await server.addItem(
+        name: 'LIMUNADA',
+        kind: ItemKind.stock,
+        price: 300,
+        initialQty: 0,
+      );
+      await server.addItem(
+        name: 'GUSTI SOK',
+        kind: ItemKind.stock,
+        price: 300,
+        initialQty: 1,
+      );
+    });
+    await login(tester, '1111');
+    await tapText(tester, 'Započni smjenu');
+    await tapText(tester, 'NARUDŽBA');
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('LIMUNADA'), 200);
+    expect(find.text('Nema na stanju'), findsOneWidget);
+    await tapText(tester, 'LIMUNADA');
+    expect(find.text('LIMUNADA: nema na stanju.'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('GUSTI SOK'), 200);
+    await tapText(tester, 'GUSTI SOK');
+    await tapText(tester, 'GUSTI SOK');
+    expect(find.text('GUSTI SOK: na stanju je još samo 1.'), findsOneWidget);
+    expect(find.text('Naruči · 1 kom · ${fmtKm(300)}'), findsOneWidget);
+  });
+
+  testWidgets('STANJE odmah pokaže naručeno, a artikli bez narudžbe 0', (
+    tester,
+  ) async {
+    await setUpPhone(tester);
+    await login(tester, '1111');
+    await tapText(tester, 'Započni smjenu');
+    await tapText(tester, 'NARUDŽBA');
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    await tapText(tester, 'KOLA');
+    await tapText(tester, 'KOLA');
+    await tapText(tester, 'Naruči · 2 kom · ${fmtKm(700)}');
+    expect(find.text('Poslano na šank: Narudžba 1'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tapText(tester, 'OBRAČUN');
+    await tapText(tester, 'STANJE');
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+    }
+    final kola = find.ancestor(
+      of: find.text('KOLA'),
+      matching: find.byType(ItemTile),
+    );
+    expect(
+      find.descendant(of: kola, matching: find.text('2')),
+      findsOneWidget,
+    );
+    final sprite = find.ancestor(
+      of: find.text('SPRITE'),
+      matching: find.byType(ItemTile),
+    );
+    expect(
+      find.descendant(of: sprite, matching: find.text('0')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Još '), findsNothing);
+  });
+
+  testWidgets('iz obračuna konobar se vraća na narudžbu', (tester) async {
+    await setUpPhone(tester);
+    await login(tester, '1111');
+    await tapText(tester, 'Započni smjenu');
+    await tapText(tester, 'OBRAČUN');
+    expect(find.text('RASHOD'), findsOneWidget);
+    await tester.tap(find.byTooltip('Nazad na narudžbu'));
+    await tester.pumpAndSettle();
+    expect(find.text('NARUDŽBA'), findsOneWidget);
+    expect(find.text('RASHOD'), findsNothing);
+  });
+
   testWidgets('šank vidi narudžbe, otvara ih i povlačenjem završava', (
     tester,
   ) async {
@@ -233,7 +324,7 @@ void main() {
     expect(find.text('Šank · 3 narudžbe čekaju'), findsOneWidget);
   });
 
-  testWidgets('na računaru bez narudžbi i konobar i šank idu na obračun', (
+  testWidgets('bez narudžbi i konobar i šank idu pravo na obračun', (
     tester,
   ) async {
     await setUpPhone(tester);
@@ -241,7 +332,8 @@ void main() {
     expect(find.textContaining('narudžb'), findsNothing);
     await tapText(tester, 'Započni smjenu');
     expect(find.text('NARUDŽBA'), findsNothing);
-    expect(find.text('ULAZ'), findsOneWidget);
+    expect(find.text('ULAZ'), findsNothing);
+    expect(find.text('RASHOD'), findsOneWidget);
     expect(find.text('STANJE'), findsOneWidget);
   });
 }

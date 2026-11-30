@@ -563,6 +563,14 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
     }
   }
 
+  @override
+  Future<void> addOpeningStock(String itemId, int qty) => _write(() async {
+    await _client.rpc(
+      'admin_add_opening_stock',
+      params: {'p_item_id': itemId, 'p_qty': qty},
+    );
+  });
+
   /// Bez skripte za zalihu (starija baza) upozorenja jednostavno nema.
   @override
   Future<List<StockLevel>> currentStock() async {

@@ -12,7 +12,6 @@ import '../theme.dart';
 import 'rashod_screen.dart';
 import 'scope.dart';
 import 'stanje_screen.dart';
-import 'ulaz_screen.dart';
 
 /// Nakon prijave odlučuje šta konobar vidi: početak smjene, svoju otvorenu smjenu,
 /// obavijest da je tuđa smjena još otvorena, ili obračun smjene koju je upravo zaključio.
@@ -89,10 +88,19 @@ class _DarkPanel extends StatelessWidget {
 
 /// Zaglavlje sa lokalom i imenom prijavljenog radnika; ispod idu npr. podaci o smjeni.
 class WaiterHeader extends StatelessWidget {
-  const WaiterHeader({super.key, required this.name, this.children = const []});
+  const WaiterHeader({
+    super.key,
+    required this.name,
+    this.children = const [],
+    this.back = false,
+  });
 
   final String name;
   final List<Widget> children;
+
+  /// Obračun otvoren sa početnog ekrana konobara: dugme nazad vodi na izbor
+  /// između narudžbe i obračuna.
+  final bool back;
 
   @override
   Widget build(BuildContext context) {
@@ -103,6 +111,15 @@ class WaiterHeader extends StatelessWidget {
         children: [
           Row(
             children: [
+              if (back) ...[
+                IconButton(
+                  tooltip: 'Nazad na narudžbu',
+                  icon: const Icon(Icons.arrow_back),
+                  color: Colors.white,
+                  onPressed: () => Navigator.maybePop(context),
+                ),
+                const SizedBox(width: 4),
+              ],
               Expanded(
                 child: Text(
                   venue ?? 'Šanko',
@@ -412,14 +429,6 @@ class _BlockedViewState extends State<BlockedView> {
   }
 }
 
-class _HomeData {
-  const _HomeData(this.obracun, this.draftItems, this.closedReceipts);
-
-  final Obracun obracun;
-  final int draftItems;
-  final int closedReceipts;
-}
-
 class _Home extends StatelessWidget {
   const _Home({required this.shift, required this.onClosed});
 
@@ -433,6 +442,8 @@ class _Home extends StatelessWidget {
         children: [
           WaiterHeader(
             name: shift.workerName,
+            // Uz narudžbe je obračun otvoren sa početnog ekrana konobara.
+            back: WaiterOptions.ordersOf(context),
             children: [
               const SizedBox(height: 12),
               Row(
@@ -472,16 +483,12 @@ class _Home extends StatelessWidget {
             ],
           ),
           ReadableExpanded(
-            child: Loader<_HomeData>(
-              load: (repo) async => _HomeData(
-                await repo.obracunForShift(shift.id),
-                (await repo.draftReceipt(shift.id)).length,
-                await repo.closedReceiptCount(shift.id),
-              ),
-              builder: (context, data) {
-                final lines = data.obracun.lines;
+            // Robu koja stigne upisuje gazda u Artiklima, pa konobar nema ULAZ.
+            child: Loader<Obracun>(
+              load: (repo) => repo.obracunForShift(shift.id),
+              builder: (context, obracun) {
+                final lines = obracun.lines;
                 final entered = lines.where((l) => l.closing != null).length;
-                final draft = data.draftItems > 0;
                 return SafeArea(
                   top: false,
                   child: Padding(
@@ -489,28 +496,9 @@ class _Home extends StatelessWidget {
                     child: Column(
                       children: [
                         ModeTile(
-                          title: 'ULAZ',
-                          subtitle: 'Roba koja je stigla',
-                          value:
-                              '${draft ? data.draftItems : data.closedReceipts}',
-                          valueLabel: draft ? 'u unosu' : 'zaključeno',
-                          icon: Icons.local_shipping_outlined,
-                          color: ModeColors.ulaz,
-                          onTap: () {
-                            unawaited(SyncScope.of(context).refresh());
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => UlazScreen(shiftId: shift.id),
-                              ),
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 12),
-                        ModeTile(
                           title: 'RASHOD',
                           subtitle: 'Novac potrošen iz kase',
-                          value: fmtMoney(data.obracun.expenses),
+                          value: fmtMoney(obracun.expenses),
                           valueLabel: 'KM',
                           icon: Icons.receipt_long_outlined,
                           color: ModeColors.rashod,
@@ -524,7 +512,7 @@ class _Home extends StatelessWidget {
                         const SizedBox(height: 12),
                         ModeTile(
                           title: 'STANJE',
-                          subtitle: 'Koliko je ostalo na kraju smjene',
+                          subtitle: 'Koliko je prodano u smjeni',
                           value: '$entered/${lines.length}',
                           valueLabel: 'uneseno',
                           icon: Icons.fact_check_outlined,

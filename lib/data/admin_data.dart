@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../domain/obracun.dart';
 import '../domain/report.dart';
 import '../domain/stats.dart';
+import 'errors.dart';
 import 'models.dart';
 import 'orders.dart';
 
@@ -70,6 +71,10 @@ abstract interface class AdminData implements Listenable {
   /// Zapisi o ispravkama datih smjena, najstarije prvo.
   Future<List<ShiftCorrection>> corrections(List<String> shiftIds);
 
+  /// Sabira [qty] sa početnim stanjem artikla koji još nema zaključenu smjenu i sa
+  /// početnim stanjem smjene u toku, ako je artikal u njoj.
+  Future<void> addOpeningStock(String itemId, int qty);
+
   /// Trenutna zaliha artikala koji se broje na komad.
   Future<List<StockLevel>> currentStock();
 
@@ -103,4 +108,37 @@ abstract interface class AdminData implements Listenable {
 
   /// Ponovo učitava prikaz, npr. na dugme "Osvježi".
   void refresh();
+}
+
+/// Napomena uz ispravku kojom gazda dodaje robu na stanje iz Artikala.
+const addStockNote = 'Dodano na stanje iz Artikala';
+
+extension AddStock on AdminData {
+  /// Dodaje [qty] na stanje artikla; sabira se sa onim što već ima.
+  ///
+  /// Roba se upisuje kao ulaz u zadnju zaključenu smjenu, a ostatak te smjene raste
+  /// za isto toliko. Prodano se zato ne mijenja, a smjena u toku počinje od većeg
+  /// stanja i telefon ga preuzme pri sinhronizaciji. Artikal koji još nije bio ni u
+  /// jednoj zaključenoj smjeni dobija veće početno stanje, i on i smjena u toku.
+  Future<void> addStock(Item item, int qty) async {
+    if (qty <= 0) throw SankoException('Količina mora biti veća od nule.');
+    final last = (await previousStock()).shift;
+    if (last != null) {
+      final line = (await obracunForShift(
+        last.id,
+      )).lines.where((l) => l.itemId == item.id).firstOrNull;
+      if (line != null && line.closing != null) {
+        await correctShift(last.id, [
+          ItemCorrection(
+            itemId: item.id,
+            received: line.received + qty,
+            closing: line.closing! + qty,
+          ),
+        ], note: addStockNote);
+        return;
+      }
+    }
+    // Artikal još nema zaključenu smjenu, npr. dodan je usred smjene u toku.
+    await addOpeningStock(item.id, qty);
+  }
 }

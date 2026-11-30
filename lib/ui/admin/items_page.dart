@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/admin_data.dart';
 import '../../data/models.dart';
 import '../common.dart';
 import '../format.dart';
@@ -77,6 +78,15 @@ class ItemsPage extends StatelessWidget {
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
                 ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Dodaj na stanje',
+              icon: const Icon(Icons.add_box_outlined, size: 22),
+              color: SankoColors.navy,
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => _AddStockDialog(item: item),
               ),
             ),
             IconButton(
@@ -694,6 +704,124 @@ class _ItemDialogState extends State<_ItemDialog> {
           child: const Text('Odustani'),
         ),
         FilledButton(onPressed: _save, child: const Text('Sačuvaj')),
+      ],
+    );
+  }
+}
+
+/// Gazda dodaje robu koja je stigla; količina se sabira sa stanjem artikla.
+class _AddStockDialog extends StatefulWidget {
+  const _AddStockDialog({required this.item});
+
+  final Item item;
+
+  @override
+  State<_AddStockDialog> createState() => _AddStockDialogState();
+}
+
+class _AddStockDialogState extends State<_AddStockDialog> {
+  final _qty = TextEditingController();
+  late final Future<PreviousStock> _stock = AdminScope.of(
+    context,
+  ).previousStock();
+  bool _busy = false;
+
+  Item get _item => widget.item;
+
+  /// Točeno piće se upisuje u litrima, kafa u gramima, ostalo na komad.
+  bool get _liters =>
+      _item.kind == ItemKind.counter && _item.unit == ItemUnit.ml;
+
+  String get _unitLabel => _item.kind != ItemKind.counter
+      ? 'komada'
+      : _liters
+      ? 'litara'
+      : 'grama';
+
+  String _fmt(int qty) =>
+      _item.kind == ItemKind.counter ? fmtQty(qty, _item.unit) : '$qty kom';
+
+  @override
+  void dispose() {
+    _qty.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final text = _qty.text.trim();
+    final qty = _liters ? parseLiters(text) : int.tryParse(text);
+    if (qty == null || qty <= 0) {
+      await showError(
+        context,
+        _liters
+            ? 'Upišite koliko litara je stiglo, npr. 10 ili 4,5.'
+            : 'Upišite koliko $_unitLabel je stiglo, cijelim brojem.',
+      );
+      return;
+    }
+    setState(() => _busy = true);
+    final data = AdminScope.of(context);
+    final ok = await guard(context, () => data.addStock(_item, qty));
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (!ok) return;
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.pop(context);
+    messenger.showSnackBar(
+      SnackBar(content: Text('Dodano ${_fmt(qty)} na stanje: ${_item.name}')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Dodaj na stanje'),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _item.name,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            FutureBuilder<PreviousStock>(
+              future: _stock,
+              builder: (context, snap) {
+                final row = snap.data?.rows
+                    .where((r) => r.itemId == _item.id)
+                    .firstOrNull;
+                return Text(
+                  row == null ? ' ' : 'Sada na stanju: ${_fmt(row.qty)}',
+                  style: const TextStyle(color: SankoColors.muted),
+                );
+              },
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _qty,
+              autofocus: true,
+              keyboardType: TextInputType.numberWithOptions(decimal: _liters),
+              decoration: InputDecoration(
+                labelText: 'Koliko je stiglo ($_unitLabel)',
+                helperText: 'Sabira se sa stanjem koje artikal već ima.',
+              ),
+              onSubmitted: (_) => _busy ? null : _save(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Odustani'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _save,
+          child: const Text('Dodaj'),
+        ),
       ],
     );
   }

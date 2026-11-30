@@ -191,11 +191,35 @@ class WaiterSync extends ChangeNotifier {
         return (menu, images);
       });
 
-  Future<Order> placeOrder(Worker worker, NewOrder order) => _online(
-    worker,
-    'Nema veze sa serverom. Narudžba možda nije stigla na šank; pošaljite je ponovo.',
-    () => _backend.placeOrder(order),
-  );
+  Future<Order> placeOrder(Worker worker, NewOrder order) async {
+    final placed = await _online(
+      worker,
+      'Nema veze sa serverom. Narudžba možda nije stigla na šank; pošaljite je ponovo.',
+      () => _backend.placeOrder(order),
+    );
+    // Prodano u STANJU se odmah računa i sa ove narudžbe, bez čekanja da se STANJE otvori.
+    unawaited(_loadOrderedForOpenShift());
+    return placed;
+  }
+
+  /// Koliko se čega još može naručiti, po artiklu; prvo se povuku narudžbe sa svih
+  /// uređaja. Prazno kad ovaj uređaj ne vodi smjenu: tada se ne provjerava.
+  Future<Map<String, int>> portionsLeft() async {
+    final open = await _repo.openShift();
+    if (open == null) return const {};
+    await loadOrdered(open.id);
+    return _repo.portionsLeft(open.id);
+  }
+
+  Future<void> _loadOrderedForOpenShift() async {
+    try {
+      final open = await _repo.openShift();
+      if (open != null) await loadOrdered(open.id);
+    } catch (e) {
+      // Ne smeta narudžbi; STANJE ga ponovo učita kad se otvori.
+      debugPrint('Prodano iz narudžbi nije osvježeno: $e');
+    }
+  }
 
   Future<List<Order>> orders(Worker worker, {required bool mine}) => _online(
     worker,
@@ -212,6 +236,31 @@ class WaiterSync extends ChangeNotifier {
     'Nema interneta. Narudžba nije označena; pokušajte ponovo.',
     () => _backend.setOrderDone(orderId, done: done),
   );
+
+  /// Učitava koliko je čega naručeno u lokalu od početka smjene i upisuje to kao
+  /// prodano, osim gdje je konobar prodano ručno ispravio. Vraća poruku kad nije
+  /// uspjelo; tada ostaje prodano sa zadnjeg učitavanja.
+  Future<String?> loadOrdered(String shiftId) async {
+    try {
+      await _repo.setOrdered(
+        shiftId,
+        await _backend.fetchShiftOrdered(shiftId),
+      );
+      return null;
+    } on OfflineException {
+      return 'Nema interneta. Prodano iz narudžbi nije osvježeno.';
+    } on SankoException catch (e) {
+      final workerId = _sessionWorkerId;
+      try {
+        if (workerId != null && await _dropDeletedShift(workerId)) {
+          return 'Gazda je obrisao ovu smjenu. Vratite se i započnite novu.';
+        }
+      } on Exception {
+        // Ostaje prvobitna poruka.
+      }
+      return 'Narudžbe nisu učitane: ${e.message}';
+    }
+  }
 
   /// Preuzima slike artikala koje telefon još nema. Sa [refresh] ponovo preuzima
   /// sve, jer prodavac može zamijeniti sliku pod istim nazivom (npr. probnu pravom).
@@ -244,6 +293,13 @@ class WaiterSync extends ChangeNotifier {
     }
     final workerId = _sessionWorkerId;
     if (workerId == null) return null;
+    try {
+      if (await _dropDeletedShift(workerId)) return null;
+    } on OfflineException {
+      return 'Nema interneta. Artikli će se osvježiti kad se veza vrati.';
+    } on SankoException catch (e) {
+      return e.message;
+    }
     await pushNow();
     try {
       final open = await _repo.openShift();
@@ -257,6 +313,21 @@ class WaiterSync extends ChangeNotifier {
     } on SankoException catch (e) {
       return e.message;
     }
+  }
+
+  /// Gazda je obrisao obračune, pa server više nema smjenu koju ovaj uređaj vodi kao
+  /// otvorenu. Ona se tada briše i sa uređaja, a konobar započinje novu; bez toga
+  /// narudžbe se ne bi računale u STANJE. Vraća true kad je smjena obrisana.
+  Future<bool> _dropDeletedShift(String workerId) async {
+    final open = await _repo.openShift();
+    if (open == null || open.workerId != workerId) return false;
+    if (await _backend.shiftExists(open.id)) return false;
+    await _repo.dropShift(open.id);
+    _hasUnsent = await _repo.hasUnsent();
+    await _setNotice(
+      'Gazda je obrisao smjenu ${open.seq}. Započnite novu smjenu.',
+    );
+    return true;
   }
 
   /// Tuđu smjenu koju je gazda zaključio na serveru i telefon vodi kao zaključenu.

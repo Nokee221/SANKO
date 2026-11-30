@@ -177,38 +177,15 @@ void main() {
     await tapText('Započni smjenu');
     expect(find.text('NARUDŽBA'), findsOneWidget);
     await tapText('OBRAČUN');
-    expect(find.text('ULAZ'), findsOneWidget);
+    // Robu koja stigne upisuje gazda, pa konobar nema ULAZ.
+    expect(find.text('ULAZ'), findsNothing);
+    expect(find.text('RASHOD'), findsOneWidget);
     expect(find.text('0/33'), findsOneWidget);
     expect(find.text('Sve je poslano na server'), findsOneWidget);
     await _shot('02_pocetna');
 
     // Od sada telefon nema mrežu; sve se unosi lokalno.
     backend.offline = true;
-
-    // ULAZ
-    await tapText('ULAZ');
-    expect(
-      find.text('u gramima'),
-      findsNWidgets(2),
-      reason: 'kafa i nes u gramima',
-    );
-    await enterQty('KAPUCINO', '32');
-    await enterQty('ĐUS', '12', negative: true);
-    await tapText('KOLA');
-    await tester.tap(find.text('2').last);
-    await tester.tap(find.text('4').last);
-    await tester.pump();
-    await _shot('03_ulaz_unos');
-    await tapText('Potvrdi');
-    expect(find.text('+24'), findsOneWidget);
-    expect(find.text('-12'), findsOneWidget);
-    await settleImages();
-    await _shot('04_ulaz');
-    await tapText('Zaključi ulaz (3)');
-    await _shot('05_ulaz_potvrda');
-    await tapText('Zaključi ulaz');
-    expect(find.text('zaključeno'), findsOneWidget);
-    expect(find.text('1'), findsOneWidget);
 
     // RASHOD
     await tapText('RASHOD');
@@ -236,15 +213,22 @@ void main() {
       await tester.pump();
     }
     await tapText('Potvrdi');
-    // Za artikle na komad konobar upisuje koliko je ostalo.
+    // I za artikle na komad konobar upisuje koliko je prodao; ostatak se računa sam.
     await tapText('KAPUCINO');
-    expect(find.text('Bilo na šanku 72 (40 + ulaz 32)'), findsOneWidget);
-    for (final d in '42'.split('')) {
+    expect(
+      find.text('${fmtKm(350)} po komadu · na šanku 40'),
+      findsOneWidget,
+    );
+    for (final d in '30'.split('')) {
       await tester.tap(find.text(d).last);
       await tester.pump();
     }
     await tapText('Potvrdi');
-    await enterQty('ČAJ', '207');
+    // Ne može se prodati više nego što je bilo na šanku.
+    await enterQty('ČAJ', '999');
+    expect(find.textContaining('Na šanku je bilo samo'), findsOneWidget);
+    await tapText('U redu');
+    await enterQty('ČAJ', '7');
     expect(
       find.text('Uneseno 3 od 33 · ${fmtKm(404 * 250 + 30 * 350 + 7 * 300)}'),
       findsOneWidget,

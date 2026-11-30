@@ -86,6 +86,8 @@ const _schema = [
     cost INTEGER,
     unit TEXT NOT NULL DEFAULT 'g',
     pack INTEGER,
+    ordered_qty INTEGER,
+    sold_manual INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (shift_id, item_id)
   )''',
   // Jedan ulaz je jedna dostava: unosi se, pa zaključi. closed_at NULL znači da je još u unosu.
@@ -127,7 +129,7 @@ Future<void> createSchema(Database db) async {
 
 Future<Database> openAppDatabase() async {
   final options = OpenDatabaseOptions(
-    version: 11,
+    version: 12,
     onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
     onCreate: (db, _) => createSchema(db),
     onUpgrade: (db, from, _) async {
@@ -203,6 +205,15 @@ Future<Database> openAppDatabase() async {
           );
           await db.execute('ALTER TABLE $table ADD COLUMN pack INTEGER');
         }
+      }
+      if (from < 12) {
+        // Prodano iz narudžbi: koliko je naručeno i je li konobar prodano ispravio.
+        await db.execute(
+          'ALTER TABLE shift_lines ADD COLUMN ordered_qty INTEGER',
+        );
+        await db.execute(
+          'ALTER TABLE shift_lines ADD COLUMN sold_manual INTEGER NOT NULL DEFAULT 0',
+        );
       }
     },
   );

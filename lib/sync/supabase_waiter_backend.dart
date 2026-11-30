@@ -92,6 +92,15 @@ class SupabaseWaiterBackend implements WaiterBackend {
   });
 
   @override
+  Future<bool> shiftExists(String shiftId) => supabaseCall(() async {
+    final status = await _client.rpc(
+      'shift_status',
+      params: {'p_token': await _repo.meta(_tokenKey), 'p_shift_id': shiftId},
+    );
+    return status != null;
+  });
+
+  @override
   Future<List<CatalogImage>> fetchImages(List<String> ids) =>
       supabaseCall(() async {
         final rows = await _client.rpc(
@@ -147,6 +156,20 @@ class SupabaseWaiterBackend implements WaiterBackend {
       return [
         for (final r in rows as List) Order.fromJson(r as Map<String, dynamic>),
       ];
+    },
+  );
+
+  @override
+  Future<Map<String, int>> fetchShiftOrdered(String shiftId) => supabaseCall(
+    () async {
+      final rows = await _client.rpc(
+        'shift_ordered',
+        params: {'p_token': await _repo.meta(_tokenKey), 'p_shift_id': shiftId},
+      );
+      return {
+        for (final e in (rows as Map<String, dynamic>).entries)
+          e.key: (e.value as num).toInt(),
+      };
     },
   );
 
