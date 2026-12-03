@@ -182,7 +182,7 @@ class _StanjeScreenState extends State<StanjeScreen> {
                             'stanje), pa osvježite; ili upišite prodano.'
                       : null);
         return ModeScaffold(
-          title: 'STANJE',
+          title: 'Stanje',
           subtitle: _fromOrders
               ? 'Prodano iz narudžbi; provjerite i potvrdite'
               : 'Koliko je prodano u smjeni',

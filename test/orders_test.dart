@@ -232,7 +232,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tapText(tester, 'Obračun');
-    await tapText(tester, 'STANJE');
+    await tapText(tester, 'Stanje');
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -309,7 +309,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tapText(tester, 'Obračun');
-    await tapText(tester, 'STANJE');
+    await tapText(tester, 'Stanje');
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -337,11 +337,11 @@ void main() {
     await login(tester, '1111');
     await tapText(tester, 'Započni smjenu');
     await tapText(tester, 'Obračun');
-    expect(find.text('RASHOD'), findsOneWidget);
+    expect(find.text('Rashod'), findsOneWidget);
     await tester.tap(find.byTooltip('Nazad na narudžbu'));
     await tester.pumpAndSettle();
     expect(find.text('Nova narudžba'), findsOneWidget);
-    expect(find.text('RASHOD'), findsNothing);
+    expect(find.text('Rashod'), findsNothing);
   });
 
   testWidgets('šank vidi narudžbe, otvara ih i povlačenjem završava', (
@@ -434,8 +434,8 @@ void main() {
     expect(find.textContaining('narudžb'), findsNothing);
     await tapText(tester, 'Započni smjenu');
     expect(find.text('Nova narudžba'), findsNothing);
-    expect(find.text('ULAZ'), findsNothing);
-    expect(find.text('RASHOD'), findsOneWidget);
-    expect(find.text('STANJE'), findsOneWidget);
+    expect(find.text('Ulaz robe'), findsOneWidget);
+    expect(find.text('Rashod'), findsOneWidget);
+    expect(find.text('Stanje'), findsOneWidget);
   });
 }

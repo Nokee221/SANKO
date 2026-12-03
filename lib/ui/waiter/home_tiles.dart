@@ -56,8 +56,11 @@ class HeroTile extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.onTap,
+    this.value,
   });
 
+  /// Trenutno stanje gore desno (npr. „3/33”), umjesto strelice.
+  final String? value;
   final String title;
   final String subtitle;
   final IconData icon;
@@ -92,7 +95,18 @@ class HeroTile extends StatelessWidget {
                       child: Icon(icon, color: Colors.white, size: 26),
                     ),
                     const Spacer(),
-                    const Icon(Icons.arrow_forward, color: Colors.white70),
+                    if (value != null)
+                      Text(
+                        value!,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          fontFeatures: tabularFigures,
+                        ),
+                      )
+                    else
+                      const Icon(Icons.arrow_forward, color: Colors.white70),
                   ],
                 ),
                 const Spacer(),
@@ -134,8 +148,11 @@ class SmallTile extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.onTap,
+    this.value,
   });
 
+  /// Trenutno stanje gore desno, u boji dijela posla.
+  final String? value;
   final String title;
   final String subtitle;
   final IconData icon;
@@ -170,6 +187,17 @@ class SmallTile extends StatelessWidget {
                 child: Icon(icon, color: color, size: 22),
               ),
               const SizedBox(height: 18),
+              if (value != null)
+                Text(
+                  value!,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 22,
+                    height: 1.1,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: tabularFigures,
+                  ),
+                ),
               Text(
                 title,
                 style: const TextStyle(

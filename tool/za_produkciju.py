@@ -18,6 +18,7 @@ PENDING = [
     "20261202030000_sef_smjene.sql",
     "20261203000000_uredjaj_i_prodaja_konobara.sql",
     "20261203010000_prodaja_konobara_svi_lokali.sql",
+    "20261203020000_statistika_konobara.sql",
 ]
 
 

@@ -9,9 +9,11 @@ import '../../domain/obracun.dart';
 import '../common.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'home_tiles.dart';
 import 'rashod_screen.dart';
 import 'scope.dart';
 import 'stanje_screen.dart';
+import 'ulaz_screen.dart';
 
 /// Nakon prijave odlučuje šta konobar vidi: početak smjene, svoju otvorenu smjenu,
 /// obavijest da je tuđa smjena još otvorena, ili obračun smjene koju je upravo zaključio.
@@ -483,53 +485,73 @@ class _Home extends StatelessWidget {
             ],
           ),
           ReadableExpanded(
-            // Robu koja stigne upisuje gazda u Artiklima, pa konobar nema ULAZ.
-            child: Loader<Obracun>(
-              load: (repo) => repo.obracunForShift(shift.id),
-              builder: (context, obracun) {
+            // Ulaz upisuje ko vodi smjenu: šef smjene u lokalu sa više konobara,
+            // inače konobar. Gazda robu može dodati i u Artiklima.
+            child: Loader<_HomeData>(
+              load: (repo) async => _HomeData(
+                await repo.obracunForShift(shift.id),
+                (await repo.draftReceipt(shift.id)).length,
+                await repo.closedReceiptCount(shift.id),
+              ),
+              builder: (context, data) {
+                final obracun = data.obracun;
                 final lines = obracun.lines;
                 final entered = lines.where((l) => l.closing != null).length;
+                final draft = data.draftItems > 0;
                 return SafeArea(
                   top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                    child: Column(
-                      children: [
-                        ModeTile(
-                          title: 'RASHOD',
-                          subtitle: 'Novac potrošen iz kase',
-                          value: fmtMoney(obracun.expenses),
-                          valueLabel: 'KM',
-                          icon: Icons.receipt_long_outlined,
-                          color: ModeColors.rashod,
-                          onTap: () => Navigator.push(
+                  child: HomeGrid(
+                    hero: HeroTile(
+                      title: 'Stanje',
+                      subtitle: 'Šta je ostalo, pa predaja i zaključenje',
+                      value: '$entered/${lines.length}',
+                      icon: Icons.fact_check_outlined,
+                      color: ModeColors.stanje,
+                      onTap: () async {
+                        unawaited(SyncScope.of(context).refresh());
+                        final closed = await Navigator.push<bool>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => StanjeScreen(shiftId: shift.id),
+                          ),
+                        );
+                        if (closed == true) onClosed();
+                      },
+                    ),
+                    tiles: [
+                      SmallTile(
+                        title: 'Ulaz robe',
+                        subtitle: draft
+                            ? 'artikala u unosu'
+                            : 'zaključenih dostava',
+                        value:
+                            '${draft ? data.draftItems : data.closedReceipts}',
+                        icon: Icons.local_shipping_outlined,
+                        color: ModeColors.ulaz,
+                        onTap: () {
+                          unawaited(SyncScope.of(context).refresh());
+                          Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => RashodScreen(shiftId: shift.id),
+                              builder: (_) => UlazScreen(shiftId: shift.id),
                             ),
+                          );
+                        },
+                      ),
+                      SmallTile(
+                        title: 'Rashod',
+                        subtitle: 'KM potrošeno iz kase',
+                        value: fmtMoney(obracun.expenses),
+                        icon: Icons.receipt_long_outlined,
+                        color: ModeColors.rashod,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => RashodScreen(shiftId: shift.id),
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        ModeTile(
-                          title: 'STANJE',
-                          subtitle: 'Koliko je prodano u smjeni',
-                          value: '$entered/${lines.length}',
-                          valueLabel: 'uneseno',
-                          icon: Icons.fact_check_outlined,
-                          color: ModeColors.stanje,
-                          onTap: () async {
-                            unawaited(SyncScope.of(context).refresh());
-                            final closed = await Navigator.push<bool>(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => StanjeScreen(shiftId: shift.id),
-                              ),
-                            );
-                            if (closed == true) onClosed();
-                          },
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 );
               },
@@ -539,6 +561,16 @@ class _Home extends StatelessWidget {
       ),
     );
   }
+}
+
+class _HomeData {
+  const _HomeData(this.obracun, this.draftItems, this.closedReceipts);
+
+  final Obracun obracun;
+
+  /// Artikli u ulazu koji još nije zaključen.
+  final int draftItems;
+  final int closedReceipts;
 }
 
 /// Velika pločica jednog dijela posla: naziv lijevo, trenutno stanje desno u boji dijela.

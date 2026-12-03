@@ -166,3 +166,74 @@ class ShiftWorker {
   /// Prosječna narudžba u feninzima; 0 bez narudžbi.
   int get averageOrder => orders == 0 ? 0 : (sold / orders).round();
 }
+
+/// Statistika jednog konobara u periodu, iz njegovih narudžbi.
+class WorkerStats {
+  const WorkerStats({
+    this.sold = 0,
+    this.orders = 0,
+    this.cancelled = 0,
+    this.cancelledAmount = 0,
+    this.venueSold = 0,
+    this.shifts = 0,
+    this.days = const {},
+    this.hours = const {},
+    this.items = const [],
+  });
+
+  factory WorkerStats.fromJson(Map<String, dynamic> j) {
+    int n(Object? v) => (v as num? ?? 0).toInt();
+    return WorkerStats(
+      sold: n(j['sold']),
+      orders: n(j['orders']),
+      cancelled: n(j['cancelled']),
+      cancelledAmount: n(j['cancelled_amount']),
+      venueSold: n(j['venue_sold']),
+      shifts: n(j['shifts']),
+      days: {
+        for (final d in j['days'] as List? ?? const [])
+          DateTime.parse(d['date'] as String): n(d['sold']),
+      },
+      hours: {
+        for (final h in j['hours'] as List? ?? const [])
+          n(h['hour']): n(h['sold']),
+      },
+      items: [
+        for (final i in j['items'] as List? ?? const [])
+          WorkerItem.fromJson(i as Map<String, dynamic>),
+      ],
+    );
+  }
+
+  /// Prodaja bez storna, u feninzima.
+  final int sold;
+  final int orders;
+  final int cancelled;
+  final int cancelledAmount;
+
+  /// Prodaja svih konobara lokala u istom periodu.
+  final int venueSold;
+
+  /// Smjene u kojima je radio (kao šef ili u smjeni šefa).
+  final int shifts;
+
+  /// Prodaja po radnom danu.
+  final Map<DateTime, int> days;
+
+  /// Prodaja po satu kucanja (0–23).
+  final Map<int, int> hours;
+
+  /// Prodano po artiklu, najprodavanije prvo.
+  final List<WorkerItem> items;
+
+  bool get isEmpty => orders == 0 && cancelled == 0;
+
+  int get averageOrder => orders == 0 ? 0 : (sold / orders).round();
+
+  int get perShift => shifts == 0 ? 0 : (sold / shifts).round();
+
+  /// Udio u prodaji lokala, 0–1; null bez prodaje lokala.
+  double? get share => venueSold == 0 ? null : sold / venueSold;
+
+  int get itemCount => items.fold(0, (sum, i) => sum + i.qty);
+}

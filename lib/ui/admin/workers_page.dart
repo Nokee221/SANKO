@@ -7,6 +7,7 @@ import '../theme.dart';
 import 'layout.dart';
 import 'scope.dart';
 import 'widgets.dart';
+import 'worker_stats_page.dart';
 
 /// Dodavanje i brisanje radnika i njihove uloge: konobar ili šank.
 class WorkersPage extends StatelessWidget {
@@ -130,13 +131,15 @@ class WorkersPage extends StatelessWidget {
                                     ),
                                     const SizedBox(width: 14),
                                     Expanded(
-                                      child: Text(
-                                        w.name,
-                                        style: const TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
+                                      child: w.role == WorkerRole.konobar
+                                          ? _StatsLink(worker: w)
+                                          : Text(
+                                              w.name,
+                                              style: const TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
                                     ),
                                     if (multiWaiter &&
                                         w.role == WorkerRole.konobar)
@@ -165,6 +168,58 @@ class WorkersPage extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Ime konobara sa vezom na njegovu statistiku.
+class _StatsLink extends StatelessWidget {
+  const _StatsLink({required this.worker});
+
+  final Worker worker;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => WorkerStatsPage.open(context, worker),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                worker.name,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.insights_outlined,
+                    size: 15,
+                    color: WaiterColors.brassText,
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    'Statistika',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: WaiterColors.brassText,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

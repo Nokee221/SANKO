@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../data/models.dart';
 import '../../domain/obracun.dart';
@@ -11,7 +10,9 @@ import 'item_tile.dart';
 import 'number_pad.dart';
 import 'scope.dart';
 
-/// Okvir zajednički za ULAZ, RASHOD i STANJE: cijela traka i donje dugme su u boji unosa.
+/// Okvir zajednički za Ulaz, Rashod, Stanje i Predaju: tamno zaobljeno zaglavlje
+/// kao na početnoj (nazad, naziv, opis i po želji najbitnije brojke), a glavno
+/// dugme na dnu u boji unosa.
 class ModeScaffold extends StatelessWidget {
   const ModeScaffold({
     super.key,
@@ -22,6 +23,7 @@ class ModeScaffold extends StatelessWidget {
     required this.body,
     this.bottom,
     this.narrow = false,
+    this.header = const [],
   });
 
   final String title;
@@ -31,61 +33,92 @@ class ModeScaffold extends StatelessWidget {
   final Widget body;
   final Widget? bottom;
 
+  /// Brojke u zaglavlju, ispod naziva (npr. za predati i razlika u predaji).
+  final List<Widget> header;
+
   /// Forma, ne mreža artikala: u prozoru računara ostaje uska, na sredini.
   final bool narrow;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: SankoColors.navy,
-        foregroundColor: Colors.white,
-        toolbarHeight: 84,
-        titleSpacing: 0,
-        title: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(14),
+      body: Column(
+        children: [
+          AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle.light,
+            child: Container(
+              width: double.infinity,
+              decoration: const BoxDecoration(
+                color: SankoColors.navy,
+                borderRadius: BorderRadius.vertical(
+                  bottom: Radius.circular(28),
+                ),
               ),
-              child: Icon(icon, color: Colors.white, size: 24),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1,
-                    ),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 20, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const BackButton(color: Colors.white),
+                          const SizedBox(width: 4),
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: color,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(icon, color: Colors.white, size: 20),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 24,
+                                    height: 1.1,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.3,
+                                  ),
+                                ),
+                                Text(
+                                  subtitle,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    color: Colors.white70,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (header.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 12, top: 14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: header,
+                          ),
+                        ),
+                    ],
                   ),
-                  Text(
-                    subtitle,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14, color: Colors.white70),
-                  ),
-                ],
+                ),
               ),
             ),
-          ],
-        ),
-        // Tanka mesingana linija ispod zaglavlja.
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(2),
-          child: ColoredBox(
-            color: SankoColors.brass,
-            child: SizedBox(height: 2, width: double.infinity),
           ),
-        ),
+          Expanded(child: narrow ? ReadableWidth(child: body) : body),
+        ],
       ),
-      body: narrow ? ReadableWidth(child: body) : body,
       bottomNavigationBar: bottom == null
           ? null
           : SafeArea(
@@ -97,6 +130,53 @@ class ModeScaffold extends StatelessWidget {
                     : bottom,
               ),
             ),
+    );
+  }
+}
+
+/// Brojka u tamnom zaglavlju unosa: mali naziv i iznos.
+class HeaderStat extends StatelessWidget {
+  const HeaderStat({
+    super.key,
+    required this.label,
+    required this.value,
+    this.color = Colors.white,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: SankoColors.navyRaised,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white60, fontSize: 13),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                color: color,
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                fontFeatures: tabularFigures,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -256,7 +336,7 @@ class UlazScreen extends StatelessWidget {
         await repo.lineImages(shiftId),
       ),
       builder: (context, data) => ModeScaffold(
-        title: 'ULAZ',
+        title: 'Ulaz robe',
         subtitle: 'Roba koja je stigla',
         icon: Icons.local_shipping_outlined,
         color: ModeColors.ulaz,

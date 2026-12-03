@@ -23,6 +23,7 @@ po nazivu (vidi README).
 | 2026-12-02 | `migrations/20261202030000_sef_smjene.sql` | kasa način: gazda označi šefove smjene (`workers.can_lead`), samo šef otvara smjenu, pravi šef je može preuzeti; konobari bez brojanja para samo završe svoju smjenu; kuca samo ko je u smjeni | da, poslije vise_konobara.sql; prvo na DEV |
 | 2026-12-03 | `migrations/20261203000000_uredjaj_i_prodaja_konobara.sql` | kasa način: radnik u otvorenoj smjeni prijavljen samo na jednom uređaju (okidač na prijavi), `waiter_logout`, gazda `admin_worker_logout`; `venue_shift` javlja ima li šankera; prodaja po konobaru i artiklu u `admin_shift_workers` | da, poslije sef_smjene.sql; prvo na DEV |
 | 2026-12-03 | `migrations/20261203010000_prodaja_konobara_svi_lokali.sql` | `admin_shift_workers` vraća i smjene lokala sa jednim konobarom kad su kucane narudžbe | da, poslije uredjaj_i_prodaja_konobara.sql; prvo na DEV |
+| 2026-12-03 | `migrations/20261203020000_statistika_konobara.sql` | nova funkcija `admin_worker_stats`: statistika jednog konobara za gazdu | da, nova funkcija; prvo na DEV |
 | 2026-10-21 | `obrisi_sve_podatke.sql` | briše sve osim superadmina; dopunjena za Telegram tabele | samo za test od nule |
 
 Bez `20261021000000_narudzbe.sql` aplikacija radi, ali NARUDŽBA na telefonu javlja grešku,

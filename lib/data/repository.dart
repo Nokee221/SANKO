@@ -871,6 +871,14 @@ class Repository extends ChangeNotifier implements AdminData {
     List<String> shiftIds,
   ) async => const {};
 
+  /// Narudžbe se vode samo na serveru, pa lokalna baza nema statistike konobara.
+  @override
+  Future<WorkerStats> workerStats(
+    String workerId,
+    DateTime from,
+    DateTime to,
+  ) async => const WorkerStats();
+
   /// Narudžbe se vode samo na serveru, pa lokalna baza nema storna.
   @override
   Future<List<Order>> cancelledOrders(List<Shift> shifts) async => const [];

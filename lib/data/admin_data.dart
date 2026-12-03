@@ -94,6 +94,9 @@ abstract interface class AdminData implements Listenable {
   /// smjene u kojima je bilo više konobara.
   Future<Map<String, List<ShiftWorker>>> shiftWorkers(List<String> shiftIds);
 
+  /// Statistika konobara iz narudžbi, za radne dane od [from] do [to].
+  Future<WorkerStats> workerStats(String workerId, DateTime from, DateTime to);
+
   /// Sabira [qty] sa početnim stanjem artikla koji još nema zaključenu smjenu i sa
   /// početnim stanjem smjene u toku, ako je artikal u njoj.
   Future<void> addOpeningStock(String itemId, int qty);

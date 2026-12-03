@@ -177,9 +177,9 @@ void main() {
     await tapText('Započni smjenu');
     expect(find.text('Nova narudžba'), findsOneWidget);
     await tapText('Obračun');
-    // Robu koja stigne upisuje gazda, pa konobar nema ULAZ.
-    expect(find.text('ULAZ'), findsNothing);
-    expect(find.text('RASHOD'), findsOneWidget);
+    // Ulaz robe upisuje konobar koji vodi smjenu.
+    expect(find.text('Ulaz robe'), findsOneWidget);
+    expect(find.text('Rashod'), findsOneWidget);
     expect(find.text('0/33'), findsOneWidget);
     expect(find.text('Sve je poslano na server'), findsOneWidget);
     await _shot('02_pocetna');
@@ -188,7 +188,7 @@ void main() {
     backend.offline = true;
 
     // RASHOD
-    await tapText('RASHOD');
+    await tapText('Rashod');
     await tester.enterText(find.byType(TextField).at(0), 'Konzum, mlijeko');
     await tester.enterText(find.byType(TextField).at(1), '3');
     await tapText('Dodaj');
@@ -202,7 +202,7 @@ void main() {
     expect(find.text('5,50'), findsOneWidget);
 
     // STANJE
-    await tapText('STANJE');
+    await tapText('Stanje');
     await tapText('KAFA');
     expect(
       find.text('2,50 KM po porciji · na zalihi 145.000 g (20 g po porciji)'),
@@ -257,7 +257,7 @@ void main() {
     const sank = 404 * 250 + 30 * 350 + 7 * 300 + 13 * 350 + 9 * 350;
     // Kuhinja 20 KM, rashod 5,50 KM; konobar predaje 10 KM manje.
     const total = sank + 2000 - 550;
-    expect(find.text('PREDAJA'), findsOneWidget);
+    expect(find.text('Predaja'), findsOneWidget);
     expect(find.text('Unesite gotovinu'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Kuhinja'), '20');
     await tester.enterText(

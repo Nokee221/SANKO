@@ -155,8 +155,44 @@ class _PredajaScreenState extends State<PredajaScreen> {
         final anomalies = obracun.lines.where((l) => l.hasAnomaly).toList();
         return ModeScaffold(
           narrow: true,
-          title: 'PREDAJA',
+          title: 'Predaja',
           subtitle: 'Kuhinja i novac na kraju smjene',
+          header: [
+            const Text(
+              'Za predati',
+              style: TextStyle(color: Colors.white60, fontSize: 14),
+            ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                fmtKm(total),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 34,
+                  height: 1.15,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -1,
+                  fontFeatures: tabularFigures,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: HeaderStat(
+                    label: 'Predano',
+                    value: handover == null
+                        ? '–'
+                        : fmtKm(handover.cash + handover.card),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: _Difference(difference: difference)),
+              ],
+            ),
+          ],
           icon: Icons.payments_outlined,
           color: ModeColors.stanje,
           bottom: ModeButton(
@@ -187,37 +223,30 @@ class _PredajaScreenState extends State<PredajaScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                   child: Column(
                     children: [
-                      _Row(label: 'Šank', amount: obracun.sank),
-                      const SizedBox(height: 10),
-                      _field(
-                        _kitchen,
-                        'Kuhinja',
-                        hint: '0,00',
-                        autofocus: true,
-                      ),
-                      const SizedBox(height: 10),
-                      _Row(label: 'Rashod', amount: -obracun.expenses),
-                      const Divider(height: 24),
-                      _Row(label: 'Za predati', amount: total, big: true),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-                  child: Column(
-                    children: [
-                      _field(_cash, 'Gotovina'),
+                      _field(_cash, 'Gotovina', autofocus: true),
                       const SizedBox(height: 10),
                       _field(_card, 'Kartice', hint: '0,00'),
+                      const SizedBox(height: 10),
+                      _field(_kitchen, 'Kuhinja', hint: '0,00'),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              if (difference != null) _Difference(difference: difference),
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Column(
+                  children: [
+                    _Row(label: 'Šank', amount: obracun.sank),
+                    const SizedBox(height: 6),
+                    if (kitchen != 0) ...[
+                      _Row(label: 'Kuhinja', amount: kitchen),
+                      const SizedBox(height: 6),
+                    ],
+                    _Row(label: 'Rashod', amount: -obracun.expenses),
+                  ],
+                ),
+              ),
             ],
           ),
         );
@@ -227,33 +256,26 @@ class _PredajaScreenState extends State<PredajaScreen> {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.label, required this.amount, this.big = false});
+  const _Row({required this.label, required this.amount});
 
   final String label;
   final int amount;
-  final bool big;
 
   @override
   Widget build(BuildContext context) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
       children: [
         Expanded(
           child: Text(
             label,
-            style: TextStyle(
-              fontSize: big ? 17 : 15,
-              fontWeight: big ? FontWeight.w700 : FontWeight.w500,
-              color: big ? WaiterColors.text : WaiterColors.muted,
-            ),
+            style: const TextStyle(fontSize: 15, color: WaiterColors.muted),
           ),
         ),
         Text(
           fmtKm(amount),
-          style: TextStyle(
-            fontSize: big ? 26 : 18,
-            fontWeight: big ? FontWeight.w800 : FontWeight.w700,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
             fontFeatures: tabularFigures,
             color: WaiterColors.text,
           ),
@@ -263,45 +285,26 @@ class _Row extends StatelessWidget {
   }
 }
 
-/// Manjak, višak ili tačno, odmah dok konobar kuca.
+/// Manjak, višak ili tačno, odmah dok konobar kuca; u zaglavlju pored predanog.
 class _Difference extends StatelessWidget {
   const _Difference({required this.difference});
 
-  final int difference;
+  /// Null dok gotovina nije unesena.
+  final int? difference;
 
   @override
   Widget build(BuildContext context) {
-    final (label, color) = difference < 0
-        ? ('Manjak', Theme.of(context).colorScheme.error)
-        : difference > 0
+    final d = difference;
+    if (d == null) return const HeaderStat(label: 'Razlika', value: '–');
+    final (label, color) = d < 0
+        ? ('Manjak', const Color(0xFFFF8A80))
+        : d > 0
         ? ('Višak', SankoColors.waiting)
         : ('Tačno', SankoColors.ok);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: color),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-            ),
-          ),
-          if (difference != 0)
-            Text(
-              fmtKm(difference.abs()),
-              style: const TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                fontFeatures: tabularFigures,
-              ),
-            ),
-        ],
-      ),
+    return HeaderStat(
+      label: label,
+      value: d == 0 ? 'predano sve' : fmtKm(d.abs()),
+      color: color,
     );
   }
 }

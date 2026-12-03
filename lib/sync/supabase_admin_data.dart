@@ -638,6 +638,25 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
   }
 
   @override
+  Future<WorkerStats> workerStats(
+    String workerId,
+    DateTime from,
+    DateTime to,
+  ) async {
+    final r = await _call(
+      () => _client.rpc(
+        'admin_worker_stats',
+        params: {
+          'p_worker_id': workerId,
+          'p_from': _dateKey(from),
+          'p_to': _dateKey(to),
+        },
+      ),
+    );
+    return WorkerStats.fromJson(r as Map<String, dynamic>);
+  }
+
+  @override
   Future<List<Order>> cancelledOrders(List<Shift> shifts) async {
     if (shifts.isEmpty) return const [];
     final from = shifts

@@ -22,6 +22,7 @@ provjera stanja na serveru) važi samo za lokal kojem ga superadmin uključi. Za
 | 8 | `migrations/20261202030000_sef_smjene.sql` | šef smjene, zamjena šefa, završetak smjene konobara, prekidač u panelu superadmina | ne | da (dopune posebno: `izdanja/dev/9_…`, `10_…`, `11_zamjena_sefa.sql`) | ne |
 | 9 | `migrations/20261203000000_uredjaj_i_prodaja_konobara.sql` | jedan uređaj po radniku u smjeni, odjava na serveru, rad bez šankera, prodaja po konobaru za gazdu | ne | da (`izdanja/dev/12_…`, 03.12.) | ne |
 | 10 | `migrations/20261203010000_prodaja_konobara_svi_lokali.sql` | prodaja po konobaru i u lokalu sa jednim konobarom | da | ? (`izdanja/dev/13_…`) | ne |
+| 11 | `migrations/20261203020000_statistika_konobara.sql` | statistika svakog konobara za gazdu (Radnici) | da | da (`izdanja/dev/14_…`, 03.12.) | ne |
 
 „Može ponovo: ne” znači da drugo pokretanje javlja grešku (npr. kolona već postoji). Zato prvo
 pokrenite provjeru ispod.
@@ -60,7 +61,9 @@ union all select '9 uredjaj_i_prodaja_konobara',
   case when exists (select 1 from pg_proc where proname = 'waiter_logout') then 'da' else 'ne' end
 union all select '10 prodaja_konobara_svi_lokali',
   case when exists (select 1 from pg_proc where proname = 'admin_shift_workers'
-    and prosrc like '%from public.orders o%') then 'da' else 'ne' end;
+    and prosrc like '%from public.orders o%') then 'da' else 'ne' end
+union all select '11 statistika_konobara',
+  case when exists (select 1 from pg_proc where proname = 'admin_worker_stats') then 'da' else 'ne' end;
 ```
 
 Migracije 2 i 4 nemaju svoju provjeru jer se smiju pokrenuti ponovo: pokreću se uvijek zajedno
@@ -77,7 +80,7 @@ sa 1, odnosno sa 3.
 7. Lokalu kojem treba više konobara: panel superadmina → ⋮ → „Više konobara u smjeni”, pa gazda
    u Radnicima označi šefove smjene. Miru to ne uključivati.
 
-Zbirni fajl sa svim migracijama 3–10 redom: `izdanja/produkcija_kasa.sql` (pravi se skriptom
+Zbirni fajl sa svim migracijama 3–11 redom: `izdanja/produkcija_kasa.sql` (pravi se skriptom
 ispod; `izdanja/` se ne šalje na GitHub).
 
 ```powershell
