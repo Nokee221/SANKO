@@ -99,6 +99,10 @@ class Order {
     this.tableName,
     this.note,
     this.doneAt,
+    this.claimedById,
+    this.claimedByName,
+    this.cancelledAt,
+    this.cancelReason,
   });
 
   final String id;
@@ -111,6 +115,39 @@ class Order {
   final DateTime createdAt;
   final DateTime? doneAt;
   final List<OrderLine> lines;
+
+  /// Šanker koji je preuzeo narudžbu i sprema je; null dok je niko nije preuzeo.
+  final String? claimedById;
+  final String? claimedByName;
+
+  bool get isClaimed => claimedById != null;
+
+  /// Storno: narudžba ne ulazi u prodano; razlog upisuje konobar.
+  final DateTime? cancelledAt;
+  final String? cancelReason;
+
+  bool get isCancelled => cancelledAt != null;
+
+  Order copyWith({
+    DateTime? Function()? doneAt,
+    String? Function()? claimedById,
+    String? Function()? claimedByName,
+    DateTime? Function()? cancelledAt,
+    String? Function()? cancelReason,
+  }) => Order(
+    id: id,
+    number: number,
+    workerName: workerName,
+    tableName: tableName,
+    note: note,
+    createdAt: createdAt,
+    lines: lines,
+    doneAt: doneAt == null ? this.doneAt : doneAt(),
+    claimedById: claimedById == null ? this.claimedById : claimedById(),
+    claimedByName: claimedByName == null ? this.claimedByName : claimedByName(),
+    cancelledAt: cancelledAt == null ? this.cancelledAt : cancelledAt(),
+    cancelReason: cancelReason == null ? this.cancelReason : cancelReason(),
+  );
 
   bool get isDone => doneAt != null;
   int get total => lines.fold(0, (sum, l) => sum + l.amount);
@@ -129,6 +166,12 @@ class Order {
     doneAt: j['done_at'] == null
         ? null
         : DateTime.parse(j['done_at'] as String).toLocal(),
+    claimedById: j['claimed_by'] as String?,
+    claimedByName: j['claimed_by_name'] as String?,
+    cancelledAt: j['cancelled_at'] == null
+        ? null
+        : DateTime.parse(j['cancelled_at'] as String).toLocal(),
+    cancelReason: j['cancel_reason'] as String?,
     lines: [
       for (final l in j['lines'] as List)
         OrderLine.fromJson(l as Map<String, dynamic>),

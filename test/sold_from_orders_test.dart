@@ -182,4 +182,73 @@ void main() {
     await sync.loadOrdered(shift.id);
     expect((await line('KOLA')).consumed, 0);
   });
+
+  test(
+    'cijeli tok stanja: komad, grami i mililitri, dva telefona, ulaz, storno '
+    'i prenos u sljedeću smjenu',
+    () async {
+      // Točeno piće dodaje gazda prije sljedeće smjene: 7 l, porcija 0,03 l.
+      await sync.loadOrdered(shift.id);
+      await phone.closeShift(shift.id);
+      await sync.pushNow();
+      await server.addItem(
+        name: 'RAKIJA',
+        kind: ItemKind.counter,
+        price: 300,
+        initialQty: 7000,
+        portion: 30,
+        unit: ItemUnit.ml,
+      );
+      ids = {for (final i in await server.items()) i.name: i.id};
+      final amra = (await phone.workerByPin('1111'))!;
+      await sync.refresh();
+      shift = await sync.startShift(amra);
+
+      final kola0 = await line('KOLA');
+      final kafa0 = await line('KAFA');
+      final rakija0 = await line('RAKIJA');
+      expect(rakija0.opening, 7000);
+
+      // Narudžbe sa dva telefona.
+      await order({'KOLA': 3, 'KAFA': 2, 'RAKIJA': 4});
+      final bakir = FakeBackend(server, serverDb, orders: orders);
+      await bakir.login(testVenueCode, '2222');
+      await order({'KOLA': 2, 'RAKIJA': 1}, from: bakir);
+      // Pogrešno ukucano pa stornirano: ne skida sa stanja.
+      await order({'KOLA': 10});
+      orders[2] = orders[2].copyWith(
+        cancelledAt: () => DateTime.now(),
+        cancelReason: () => 'Pogrešno ukucano',
+      );
+      // Stigla roba: 12 KOLA.
+      await phone.setDraftReceiptQty(shift.id, ids['KOLA']!, 12);
+      await phone.closeDraftReceipt(shift.id);
+
+      expect(await sync.loadOrdered(shift.id), isNull);
+      final kola = await line('KOLA');
+      final kafa = await line('KAFA');
+      final rakija = await line('RAKIJA');
+      expect(kola.consumed, 5, reason: 'storno se ne broji');
+      expect(kola.closing, kola0.opening + 12 - 5);
+      expect(kola.amount, 5 * kola.price);
+      expect(kafa.consumed, 2);
+      expect(kafa.closing, kafa0.opening - 2 * kafa0.portion);
+      expect(rakija.consumed, 5);
+      expect(rakija.closing, 7000 - 5 * 30);
+      expect(rakija.amount, 5 * 300);
+
+      // Zaključena smjena prenosi ostatak u sljedeću.
+      await phone.closeShift(shift.id);
+      await sync.pushNow();
+      final closed = shift;
+      shift = await sync.startShift(await sync.login('2222'));
+      expect(shift.id, isNot(closed.id));
+      expect((await line('KOLA')).opening, kola.closing);
+      expect((await line('KAFA')).opening, kafa.closing);
+      expect((await line('RAKIJA')).opening, rakija.closing);
+      // Nova smjena ne broji narudžbe stare.
+      await sync.loadOrdered(shift.id);
+      expect((await line('KOLA')).consumed, 0);
+    },
+  );
 }

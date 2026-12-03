@@ -29,6 +29,40 @@ class WorkersPage extends StatelessWidget {
     }
   }
 
+  /// Odjava sa svih uređaja: npr. radniku se u smjeni pokvario telefon, a na
+  /// drugom ga server ne pušta dok je prijavljen na prvom.
+  Future<void> _logout(BuildContext context, Worker worker) async {
+    final ok = await confirm(
+      context,
+      title: 'Odjaviti sa uređaja?',
+      action: 'Odjavi',
+      content: Text(
+        '${worker.name} se odjavljuje sa svih telefona i računara. Može se odmah '
+        'ponovo prijaviti svojim PIN-om, na bilo kojem uređaju.\n\n'
+        'Unosi koje telefon još nije poslao šalju se tek kad se na njemu neko '
+        'ponovo prijavi.',
+      ),
+    );
+    if (!ok || !context.mounted) return;
+    final data = AdminScope.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    var count = 0;
+    final done = await guard(
+      context,
+      () async => count = await data.logoutWorker(worker.id),
+    );
+    if (!done) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          count == 0
+              ? '${worker.name} nije bio prijavljen ni na jednom uređaju.'
+              : '${worker.name} je odjavljen.',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -52,9 +86,11 @@ class WorkersPage extends StatelessWidget {
           ],
         ),
         Expanded(
-          child: AdminLoader<List<Worker>>(
-            load: (data) => data.workers(),
-            builder: (context, workers) {
+          child: AdminLoader<(List<Worker>, bool)>(
+            load: (data) async =>
+                (await data.workers(), await data.multiWaiter()),
+            builder: (context, loaded) {
+              final (workers, multiWaiter) = loaded;
               if (workers.isEmpty) {
                 return const EmptyState(
                   text: 'Još nema radnika. Dodajte prvog i dajte mu PIN.',
@@ -102,15 +138,17 @@ class WorkersPage extends StatelessWidget {
                                         ),
                                       ),
                                     ),
+                                    if (multiWaiter &&
+                                        w.role == WorkerRole.konobar)
+                                      _LeadChip(worker: w),
                                     _RoleButton(worker: w),
-                                    IconButton(
-                                      tooltip: 'Obriši',
-                                      icon: const Icon(
-                                        Icons.delete_outline,
-                                        size: 20,
+                                    _WorkerMenu(
+                                      onPin: () => showDialog<void>(
+                                        context: context,
+                                        builder: (_) => _PinDialog(worker: w),
                                       ),
-                                      color: SankoColors.muted,
-                                      onPressed: () => _remove(context, w),
+                                      onLogout: () => _logout(context, w),
+                                      onRemove: () => _remove(context, w),
                                     ),
                                   ],
                                 ),
@@ -127,6 +165,87 @@ class WorkersPage extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Rjeđe radnje nad radnikom, u meniju da red ostane pregledan i na telefonu.
+class _WorkerMenu extends StatelessWidget {
+  const _WorkerMenu({
+    required this.onPin,
+    required this.onLogout,
+    required this.onRemove,
+  });
+
+  final VoidCallback onPin;
+  final VoidCallback onLogout;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    PopupMenuItem<VoidCallback> item(
+      VoidCallback action,
+      IconData icon,
+      String label, {
+      Color color = SankoColors.ink,
+    }) => PopupMenuItem(
+      value: action,
+      height: 46,
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: 12),
+          Text(
+            label,
+            style: TextStyle(color: color, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+    return PopupMenuButton<VoidCallback>(
+      tooltip: 'Još',
+      icon: const Icon(Icons.more_vert, color: SankoColors.muted),
+      position: PopupMenuPosition.under,
+      onSelected: (action) => action(),
+      itemBuilder: (_) => [
+        item(onPin, Icons.pin_outlined, 'Novi PIN'),
+        item(onLogout, Icons.phonelink_erase_outlined, 'Odjavi sa uređaja'),
+        const PopupMenuDivider(),
+        item(
+          onRemove,
+          Icons.delete_outline,
+          'Obriši radnika',
+          color: Theme.of(context).colorScheme.error,
+        ),
+      ],
+    );
+  }
+}
+
+/// Kasa način: oznaka šefa smjene. Šef otvara smjenu i broji pare; može je i
+/// preuzeti od drugog. Lokal bez kasa načina je ne koristi.
+class _LeadChip extends StatelessWidget {
+  const _LeadChip({required this.worker});
+
+  final Worker worker;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: Tooltip(
+        message:
+            'Šef smjene otvara smjenu, broji stanje i pare. '
+            'Važi za lokal sa više konobara u smjeni.',
+        child: FilterChip(
+          label: const Text('Šef smjene'),
+          selected: worker.canLead,
+          onSelected: (lead) => guard(
+            context,
+            () => AdminScope.of(context).setWorkerLead(worker.id, lead),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -178,6 +297,111 @@ class _RoleButton extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Radnik je zaboravio PIN: gazda mu daje novi. Stari se ne može vidjeti, jer se
+/// čuva samo šifrovan.
+class _PinDialog extends StatefulWidget {
+  const _PinDialog({required this.worker});
+
+  final Worker worker;
+
+  @override
+  State<_PinDialog> createState() => _PinDialogState();
+}
+
+class _PinDialogState extends State<_PinDialog> {
+  final _pin = TextEditingController();
+  String? _saved;
+
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final pin = _pin.text;
+    final ok = await guard(
+      context,
+      () => AdminScope.of(context).setWorkerPin(widget.worker.id, pin),
+    );
+    if (ok && mounted) setState(() => _saved = pin);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final saved = _saved;
+    if (saved != null) {
+      return AlertDialog(
+        title: Text('Novi PIN: ${widget.worker.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              saved,
+              style: const TextStyle(
+                fontSize: 40,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 10,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Recite ga radniku. Poslije zatvaranja se više ne vidi.',
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Gotovo'),
+          ),
+        ],
+      );
+    }
+    return AlertDialog(
+      scrollable: true,
+      title: Text('Novi PIN: ${widget.worker.name}'),
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Stari PIN se ne može vidjeti: čuva se samo šifrovan. Dajte radniku '
+              'novi. Radnik se odjavljuje sa telefona i prijavljuje novim PIN-om.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _pin,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              maxLength: 4,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                labelText: 'Novi PIN (4 cifre)',
+              ),
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _save(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Odustani'),
+        ),
+        FilledButton(
+          onPressed: _pin.text.length == 4 ? _save : null,
+          child: const Text('Postavi PIN'),
+        ),
+      ],
     );
   }
 }

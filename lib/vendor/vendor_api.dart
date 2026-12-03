@@ -29,6 +29,7 @@ class VendorVenue {
     required this.workers,
     required this.lastShiftAt,
     required this.shifts30,
+    this.kasaMode = false,
   });
 
   factory VendorVenue.fromJson(Map<String, dynamic> j) => VendorVenue(
@@ -58,10 +59,27 @@ class VendorVenue {
   final DateTime paidUntil;
   final List<String> ownerEmails;
   final int workers;
+
+  /// Više konobara u smjeni (kasa način): šef smjene, provjera stanja na serveru.
+  final bool kasaMode;
   final DateTime? lastShiftAt;
 
   /// Broj smjena u zadnjih 30 dana; pokazuje koliko se aplikacija stvarno koristi.
   final int shifts30;
+
+  VendorVenue withKasaMode(bool on) => VendorVenue(
+    id: id,
+    orgId: orgId,
+    orgName: orgName,
+    name: name,
+    code: code,
+    paidUntil: paidUntil,
+    ownerEmails: ownerEmails,
+    workers: workers,
+    lastShiftAt: lastShiftAt,
+    shifts30: shifts30,
+    kasaMode: on,
+  );
 
   /// Dana do isteka; negativno kad je istekla.
   int daysLeft([DateTime? today]) =>
@@ -143,6 +161,12 @@ abstract class VendorApi extends ChangeNotifier {
     String? note,
   });
   Future<void> setPrice(int price);
+
+  /// Uključuje ili isključuje lokalu više konobara u smjeni (kasa način).
+  Future<void> setKasaMode(String venueId, bool on);
+
+  /// Nova privremena lozinka za gazdu koji je zaboravio svoju.
+  Future<void> resetOwnerPassword(String email, String password);
 }
 
 class SupabaseVendorApi extends VendorApi {
@@ -161,11 +185,20 @@ class SupabaseVendorApi extends VendorApi {
   @override
   Future<VendorOverview> overview() => _call(() async {
     final r = await _client.rpc('vendor_overview') as Map<String, dynamic>;
+    // Baza bez skripte za kasa način nema ovu funkciju; tada su svi isključeni.
+    var kasa = const <String, dynamic>{};
+    try {
+      kasa = await _client.rpc('vendor_kasa_modes') as Map<String, dynamic>;
+    } on PostgrestException {
+      // Nije greška za panel; prekidač tada javi da treba pokrenuti skriptu.
+    }
     return VendorOverview(
       monthlyPrice: r['monthly_price'] as int,
       venues: [
         for (final v in r['venues'] as List)
-          VendorVenue.fromJson(v as Map<String, dynamic>),
+          VendorVenue.fromJson(
+            v as Map<String, dynamic>,
+          ).withKasaMode(kasa[v['id']] as bool? ?? false),
       ],
     );
   });
@@ -279,6 +312,38 @@ class SupabaseVendorApi extends VendorApi {
             : 'Kupac nije otvoren (greška ${e.status}): $details',
       );
     }
+  }
+
+  @override
+  Future<void> resetOwnerPassword(String email, String password) async {
+    try {
+      await _call(
+        () => _client.functions.invoke(
+          'reset-owner-password',
+          body: {'email': email, 'password': password},
+        ),
+      );
+    } on FunctionException catch (e) {
+      final details = e.details;
+      throw SankoException(
+        details is Map && details['error'] is String
+            ? details['error'] as String
+            : e.status == 404
+            ? 'Serverska funkcija reset-owner-password nije postavljena u Supabaseu.'
+            : 'Lozinka nije promijenjena (greška ${e.status}): $details',
+      );
+    }
+  }
+
+  @override
+  Future<void> setKasaMode(String venueId, bool on) async {
+    await _call(
+      () => _client.rpc(
+        'vendor_set_kasa_mode',
+        params: {'p_venue_id': venueId, 'p_on': on},
+      ),
+    );
+    notifyListeners();
   }
 
   @override

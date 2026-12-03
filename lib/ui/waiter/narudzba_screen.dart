@@ -206,12 +206,17 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
         ),
       );
       if (!mounted) return;
+      final hasBar = SyncScope.of(context).hasBar;
       messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
             duration: const Duration(seconds: 2),
-            content: Text('Poslano na šank: ${order.title}'),
+            content: Text(
+              hasBar
+                  ? 'Poslano na šank: ${order.title}'
+                  : 'Zapisano: ${order.title}',
+            ),
           ),
         );
       _clear();
@@ -651,7 +656,9 @@ class _Message extends StatelessWidget {
   }
 }
 
-/// Narudžbe konobara od danas: šta šank još sprema, a šta je gotovo.
+/// Narudžbe konobara od danas: šta šank još sprema, šta je gotovo, i „Moja prodaja”:
+/// svaki artikal sa količinom, cijenom i iznosom, da konobar uporedi sa svojim novcem.
+/// Odavde konobar i stornira pogrešno ukucanu narudžbu.
 class MojeNarudzbeScreen extends StatefulWidget {
   const MojeNarudzbeScreen({super.key, required this.worker});
 
@@ -661,15 +668,22 @@ class MojeNarudzbeScreen extends StatefulWidget {
   State<MojeNarudzbeScreen> createState() => _MojeNarudzbeScreenState();
 }
 
+enum _MyTab { open, finished, sales }
+
 class _MojeNarudzbeScreenState extends State<MojeNarudzbeScreen> {
   List<Order>? _orders;
   String? _error;
   Timer? _timer;
+  _MyTab _tab = _MyTab.open;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _load();
+      // Ima li lokal šankera; bez njega konobar sam označava gotove narudžbe.
+      SyncScope.of(context).venueShift(widget.worker);
+    });
     _timer = Timer.periodic(const Duration(seconds: 10), (_) => _load());
   }
 
@@ -696,10 +710,54 @@ class _MojeNarudzbeScreenState extends State<MojeNarudzbeScreen> {
     }
   }
 
+  Future<void> _cancel(Order order) async {
+    final sync = SyncScope.of(context);
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => _CancelDialog(order: order),
+    );
+    if (reason == null || !mounted) return;
+    final ok = await guard(
+      context,
+      () => sync.cancelOrder(widget.worker, order.id, reason),
+    );
+    if (ok && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Stornirano: ${order.title}')));
+    }
+    await _load();
+  }
+
+  /// Lokal bez šankera: konobar sam označava da je narudžbu poslužio.
+  Future<void> _markDone(Order order, {bool done = true}) async {
+    final sync = SyncScope.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await guard(
+      context,
+      () => sync.setOrderDone(widget.worker, order.id, done: done),
+    );
+    if (ok && done && mounted) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            persist: false,
+            duration: const Duration(seconds: 4),
+            content: Text('Gotovo: ${order.title}'),
+            action: SnackBarAction(
+              label: 'Poništi',
+              onPressed: () => _markDone(order, done: false),
+            ),
+          ),
+        );
+    }
+    await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final orders = _orders;
-    final total = orders?.fold(0, (sum, o) => sum + o.total) ?? 0;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: SankoColors.navy,
@@ -713,55 +771,302 @@ class _MojeNarudzbeScreenState extends State<MojeNarudzbeScreen> {
           ? (_error == null
                 ? const Center(child: CircularProgressIndicator())
                 : _Message(text: _error!))
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
+          : _body(orders),
+    );
+  }
+
+  Widget _body(List<Order> orders) {
+    final open = [
+      for (final o in orders)
+        if (!o.isDone && !o.isCancelled) o,
+    ];
+    final finished = [
+      for (final o in orders)
+        if (o.isDone || o.isCancelled) o,
+    ];
+    return Column(
+      children: [
+        ReadableWidth(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<_MyTab>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                    value: _MyTab.open,
+                    label: Text('U toku (${open.length})'),
+                  ),
+                  ButtonSegment(
+                    value: _MyTab.finished,
+                    label: Text('Gotove (${finished.length})'),
+                  ),
+                  const ButtonSegment(
+                    value: _MyTab.sales,
+                    label: Text('Moja prodaja'),
+                  ),
+                ],
+                selected: {_tab},
+                onSelectionChanged: (s) => setState(() => _tab = s.first),
+              ),
+            ),
+          ),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ReadableExpanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: switch (_tab) {
+              _MyTab.open => _list(
+                open,
+                empty: SyncScope.of(context).hasBar
+                    ? 'Nema narudžbi koje šank još sprema.'
+                    : 'Nema narudžbi koje čekaju posluživanje.',
+              ),
+              _MyTab.finished => _list(
+                finished,
+                empty: 'Danas još nema gotovih narudžbi.',
+              ),
+              _MyTab.sales => MySalesView(orders: orders),
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _list(List<Order> orders, {required String empty}) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (orders.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 60),
+            child: Text(
+              empty,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 17, color: WaiterColors.muted),
+            ),
+          ),
+        for (final o in orders)
+          _MyOrderCard(
+            order: o,
+            hasBar: SyncScope.of(context).hasBar,
+            onCancel: () => _cancel(o),
+            onDone: () => _markDone(o),
+          ),
+      ],
+    );
+  }
+}
+
+/// Zbir svega što je konobar prodao, po artiklu i cijeni; storno ne ulazi.
+class MySalesView extends StatelessWidget {
+  const MySalesView({super.key, required this.orders, this.shrinkWrap = false});
+
+  final List<Order> orders;
+
+  /// Unutar druge liste: bez sopstvenog skrolovanja.
+  final bool shrinkWrap;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <(String, int), ({String name, int qty})>{};
+    var cancelled = 0;
+    var cancelledAmount = 0;
+    for (final o in orders) {
+      if (o.isCancelled) {
+        cancelled++;
+        cancelledAmount += o.total;
+        continue;
+      }
+      for (final l in o.lines) {
+        final key = (l.itemId, l.price);
+        final prev = rows[key];
+        rows[key] = (name: l.name, qty: (prev?.qty ?? 0) + l.qty);
+      }
+    }
+    final lines = rows.entries.toList()
+      ..sort((a, b) => a.value.name.compareTo(b.value.name));
+    final total = lines.fold(0, (sum, e) => sum + e.key.$2 * e.value.qty);
+    const head = TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w700,
+      color: WaiterColors.muted,
+    );
+    const num = TextStyle(fontSize: 16, fontFeatures: tabularFigures);
+    return ListView(
+      shrinkWrap: shrinkWrap,
+      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Row(
+                  children: [
+                    Expanded(child: Text('ARTIKAL', style: head)),
+                    SizedBox(
+                      width: 52,
                       child: Text(
-                        _error!,
+                        'KOL.',
+                        textAlign: TextAlign.right,
+                        style: head,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 80,
+                      child: Text(
+                        'CIJENA',
+                        textAlign: TextAlign.right,
+                        style: head,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 96,
+                      child: Text(
+                        'IZNOS',
+                        textAlign: TextAlign.right,
+                        style: head,
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 18),
+                if (lines.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      'Još nema prodaje.',
+                      style: TextStyle(color: WaiterColors.muted, fontSize: 16),
+                    ),
+                  ),
+                for (final e in lines)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            e.value.name,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 52,
+                          child: Text(
+                            '${e.value.qty}',
+                            textAlign: TextAlign.right,
+                            style: num.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 80,
+                          child: Text(
+                            fmtMoney(e.key.$2),
+                            textAlign: TextAlign.right,
+                            style: num.copyWith(color: WaiterColors.muted),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 96,
+                          child: Text(
+                            fmtMoney(e.key.$2 * e.value.qty),
+                            textAlign: TextAlign.right,
+                            style: num,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const Divider(height: 18),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Ukupno',
                         style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
-                  Text(
-                    orders.isEmpty
-                        ? 'Danas još nema narudžbi.'
-                        : 'Danas ${orders.length} '
-                              '${plural(orders.length, 'narudžba', 'narudžbe', 'narudžbi')}'
-                              ' · ${fmtKm(total)}',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                    Text(
+                      fmtKm(total),
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: tabularFigures,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  for (final o in orders) _MyOrderCard(order: o),
-                ],
-              ),
+                  ],
+                ),
+              ],
             ),
+          ),
+        ),
+        if (cancelled > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              'Stornirano: $cancelled '
+              '${plural(cancelled, 'narudžba', 'narudžbe', 'narudžbi')} · '
+              '${fmtKm(cancelledAmount)}, nije u prodaji.',
+              style: const TextStyle(color: WaiterColors.muted, fontSize: 15),
+            ),
+          ),
+      ],
     );
   }
 }
 
 class _MyOrderCard extends StatelessWidget {
-  const _MyOrderCard({required this.order});
+  const _MyOrderCard({
+    required this.order,
+    required this.hasBar,
+    required this.onCancel,
+    required this.onDone,
+  });
 
   final Order order;
 
+  /// Bez šankera narudžba čeka konobara, i on je označava kao gotovu.
+  final bool hasBar;
+  final VoidCallback onCancel;
+  final VoidCallback onDone;
+
   @override
   Widget build(BuildContext context) {
-    final (color, label) = order.isDone
+    final (color, label) = order.isCancelled
+        ? (WaiterColors.muted, 'Stornirano')
+        : order.isDone
         ? (ModeColors.ulaz, 'Gotovo')
-        : (ModeColors.rashod, 'Šank sprema');
+        : order.isClaimed
+        ? (ModeColors.narudzba, 'Sprema ${order.claimedByName ?? ''}')
+        : hasBar
+        ? (ModeColors.rashod, 'Čeka na šanku')
+        : (ModeColors.rashod, 'Za posluživanje');
+    final struck = order.isCancelled
+        ? const TextStyle(decoration: TextDecoration.lineThrough)
+        : const TextStyle();
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(14, 14, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -777,6 +1082,7 @@ class _MyOrderCard extends StatelessWidget {
                   ),
                 ),
                 Container(
+                  margin: const EdgeInsets.only(right: 6),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 4,
@@ -795,19 +1101,137 @@ class _MyOrderCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               order.lines.map((l) => '${l.qty}× ${l.label}').join(', '),
-              style: const TextStyle(color: WaiterColors.muted),
+              style: struck.copyWith(color: WaiterColors.muted),
             ),
-            const SizedBox(height: 4),
-            Text(
-              fmtKm(order.total),
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontFeatures: tabularFigures,
+            if (order.isCancelled && order.cancelReason != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Razlog: ${order.cancelReason}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
               ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    fmtKm(order.total),
+                    style: struck.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: tabularFigures,
+                    ),
+                  ),
+                ),
+                if (!order.isCancelled)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: ModeColors.rashod,
+                    ),
+                    onPressed: onCancel,
+                    icon: const Icon(Icons.undo, size: 18),
+                    label: const Text('Storniraj'),
+                  )
+                else
+                  const SizedBox(height: 40),
+              ],
+            ),
+            // Bez šankera konobar sam javlja da je narudžbu poslužio.
+            if (!hasBar && !order.isCancelled && !order.isDone)
+              Padding(
+                padding: const EdgeInsets.only(right: 6, bottom: 6),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ModeColors.ulaz,
+                    ),
+                    onPressed: onDone,
+                    icon: const Icon(Icons.check),
+                    label: const Text('Poslužio sam · Gotovo'),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Razlog storna: brzi izbor ili upisan tekst. Vraća razlog, ili null kad se odustane.
+class _CancelDialog extends StatefulWidget {
+  const _CancelDialog({required this.order});
+
+  final Order order;
+
+  @override
+  State<_CancelDialog> createState() => _CancelDialogState();
+}
+
+class _CancelDialogState extends State<_CancelDialog> {
+  static const _quick = ['Pogrešno ukucano', 'Gost odustao', 'Duplo poslano'];
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final order = widget.order;
+    return AlertDialog(
+      title: Text('Storno: ${order.title}'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${order.lines.map((l) => '${l.qty}× ${l.label}').join(', ')} · '
+              '${fmtKm(order.total)}\n\n'
+              'Roba se vraća na stanje, iznos ne ulazi u prodaju, a gazda vidi '
+              'storno sa razlogom.',
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final r in _quick)
+                  ChoiceChip(
+                    label: Text(r),
+                    selected: _reason.text == r,
+                    onSelected: (_) => setState(() => _reason.text = r),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _reason,
+              maxLength: 200,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'Razlog'),
             ),
           ],
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Odustani'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: ModeColors.rashod),
+          onPressed: _reason.text.trim().isEmpty
+              ? null
+              : () => Navigator.pop(context, _reason.text.trim()),
+          child: const Text('Storniraj'),
+        ),
+      ],
     );
   }
 }

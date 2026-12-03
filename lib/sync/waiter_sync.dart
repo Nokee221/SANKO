@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../data/kasa.dart';
 import '../data/models.dart';
 import '../data/orders.dart';
 import '../data/repository.dart';
@@ -144,12 +145,15 @@ class WaiterSync extends ChangeNotifier {
 
   /// Otvara smjenu na serveru i preuzima je na telefon. Traži internet, jer server
   /// garantuje jednu otvorenu smjenu po lokalu i daje stanje iz prethodne.
-  Future<Shift> startShift(Worker worker) async {
+  Future<Shift> startShift(Worker worker, {bool standIn = false}) async {
     try {
       // Telefon je na serveru možda još prijavljen kao drugi radnik (prijava bez mreže).
       if (_sessionWorkerId != worker.id) await login(worker.pin);
       if (_sessionWorkerId != worker.id) throw const OfflineException();
-      final remote = await _backend.startShift(const Uuid().v4());
+      final id = const Uuid().v4();
+      final remote = standIn
+          ? await _backend.startShiftStandIn(id)
+          : await _backend.startShift(id);
       await _repo.importShift(remote);
       await _syncImages(refresh: true);
       return await _repo.shiftById(remote.id);
@@ -206,7 +210,16 @@ class WaiterSync extends ChangeNotifier {
   /// uređaja. Prazno kad ovaj uređaj ne vodi smjenu: tada se ne provjerava.
   Future<Map<String, int>> portionsLeft() async {
     final open = await _repo.openShift();
-    if (open == null) return const {};
+    if (open == null) {
+      // Konobar pridružen šefovoj smjeni (kasa način): stanje daje server.
+      try {
+        return await _backend.fetchStock();
+      } on OfflineException {
+        return const {};
+      } on SankoException {
+        return const {};
+      }
+    }
     await loadOrdered(open.id);
     return _repo.portionsLeft(open.id);
   }
@@ -236,6 +249,141 @@ class WaiterSync extends ChangeNotifier {
     'Nema interneta. Narudžba nije označena; pokušajte ponovo.',
     () => _backend.setOrderDone(orderId, done: done),
   );
+
+  Future<Order> claimOrder(
+    Worker worker,
+    String orderId, {
+    required bool claim,
+  }) => _online(
+    worker,
+    'Nema interneta. Narudžba nije preuzeta; pokušajte ponovo.',
+    () => _backend.claimOrder(orderId, claim: claim),
+  );
+
+  /// Kasa način: smjena lokala za prijavljenog konobara; null bez interneta.
+  Future<VenueShift?> venueShift(Worker worker) async {
+    try {
+      final shift = await _online(
+        worker,
+        'Nema interneta.',
+        () => _backend.fetchVenueShift(),
+      );
+      if (shift.hasBar != _hasBar) {
+        _hasBar = shift.hasBar;
+        notifyListeners();
+      }
+      return shift;
+    } on NoConnectionException {
+      return null;
+    }
+  }
+
+  /// Lokal ima šankera, kako je server zadnji put javio. Bez šankera narudžba ne
+  /// ide nikome: konobar je sam označi kao gotovu u „Moje narudžbe”.
+  bool get hasBar => _hasBar;
+  bool _hasBar = true;
+
+  /// Odjava sa uređaja. Prvo se pošalje sve sa telefona, pa se prijava briše i na
+  /// serveru, da se radnik može prijaviti na drugom uređaju. Bez mreže, ili dok ima
+  /// neposlanog, prijava na serveru ostaje; tada je briše sljedeća prijava na ovom
+  /// uređaju ili gazda u Radnicima.
+  Future<void> logout() async {
+    _pendingLogin = null;
+    if (_sessionWorkerId == null) return;
+    await pushNow();
+    if (await _repo.hasUnsent()) return;
+    try {
+      await _backend.logout();
+    } on OfflineException {
+      return;
+    } on SankoException {
+      return;
+    }
+    _sessionWorkerId = null;
+    await _repo.setMeta(_sessionWorkerKey, null);
+    notifyListeners();
+  }
+
+  Future<VenueShift> joinShift(Worker worker) => _online(
+    worker,
+    'Nema interneta. Za ulazak u smjenu je potreban internet.',
+    () => _backend.joinShift(),
+  );
+
+  Future<void> memberFinish(Worker worker, String shiftId) => _online(
+    worker,
+    'Nema interneta. Smjena nije završena; pokušajte ponovo.',
+    () => _backend.memberFinish(shiftId),
+  );
+
+  /// Šef smjene preuzima smjenu: od sada je vodi ovaj telefon.
+  Future<Shift> takeOverShift(Worker worker, String shiftId) async {
+    await _online(
+      worker,
+      'Nema interneta. Za preuzimanje smjene je potreban internet.',
+      () => _backend.takeOverShift(shiftId),
+    );
+    return startShift(worker);
+  }
+
+  /// Smjenu ovog telefona je preuzeo drugi šef (kasa način): telefon je pušta, a
+  /// konobar ostaje u smjeni kao konobar. Vraća true kad je smjena puštena.
+  Future<bool> releaseIfTakenOver(Worker worker, Shift local) async {
+    final venue = await venueShift(worker);
+    if (venue == null || !venue.kasaMode || venue.shiftId != local.id) {
+      return false;
+    }
+    if (venue.chief) return false;
+    await _repo.dropShift(local.id);
+    await _setNotice(
+      'Smjenu sada vodi ${venue.chiefName}. Vi ste u smjeni kao konobar; '
+      'unosi sa ovog telefona koji tada nisu bili poslani nisu uračunati.',
+    );
+    return true;
+  }
+
+  /// Konobari koji su ušli u smjenu, a još je nisu završili; prazno bez kasa
+  /// načina ili bez interneta.
+  Future<List<String>> unfinishedMembers(String shiftId) async {
+    try {
+      return [
+        for (final w in await _backend.fetchShiftWorkers(shiftId))
+          if (!w.chief && !w.finished) w.name,
+      ];
+    } on OfflineException {
+      return const [];
+    } on SankoException {
+      return const [];
+    }
+  }
+
+  Future<List<Order>> myShiftOrders(Worker worker, String shiftId) => _online(
+    worker,
+    'Nema interneta. Narudžbe se ne mogu učitati.',
+    () => _backend.fetchMyShiftOrders(shiftId),
+  );
+
+  Future<List<ShiftWorker>> shiftWorkers(Worker worker, String shiftId) =>
+      _online(
+        worker,
+        'Nema interneta. Konobari se ne mogu učitati.',
+        () => _backend.fetchShiftWorkers(shiftId),
+      );
+
+  /// Storno narudžbe; prodano se odmah osvježi, pa se roba vrati na STANJE.
+  Future<Order> cancelOrder(
+    Worker worker,
+    String orderId,
+    String reason,
+  ) async {
+    final order = await _online(
+      worker,
+      'Nema interneta. Narudžba nije stornirana; pokušajte ponovo.',
+      () => _backend.cancelOrder(orderId, reason),
+    );
+    await _loadOrderedForOpenShift();
+    return order;
+  }
 
   /// Učitava koliko je čega naručeno u lokalu od početka smjene i upisuje to kao
   /// prodano, osim gdje je konobar prodano ručno ispravio. Vraća poruku kad nije

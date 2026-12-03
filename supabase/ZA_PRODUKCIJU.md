@@ -1,0 +1,85 @@
+# Šta čeka za produkcijsku bazu
+
+Sve što je urađeno i isprobano na DEV bazi (`jobfjsfmpjzrakkoptis`), a još nije pokrenuto na
+produkcijskoj (`nqbxlcxybkydhiiqnuqf`). Dopunjava se pri svakoj novoj migraciji. Kad nešto ode na
+produkciju, upišite datum u kolonu „Produkcija”.
+
+Na produkciji radi lokal Mire sa starom aplikacijom (b62a315). Sve ispod je pisano tako da ga ne
+mijenja: migracije samo dodaju kolone i funkcije, a novi način rada (više konobara u smjeni,
+provjera stanja na serveru) važi samo za lokal kojem ga superadmin uključi. Zadano je isključen.
+
+## Redoslijed
+
+| # | Fajl | Šta donosi | Može ponovo? | DEV | Produkcija |
+|---|---|---|---|---|---|
+| 1 | `migrations/20261129000000_toceno_ml.sql` | točeno piće u mililitrima | ne | da | ? (dato 29.11. kao `produkcija_2026-11-29.sql`) |
+| 2 | `migrations/20261129010000_nabavna_stare_smjene.sql` | nabavna cijena i za ranije smjene | da | da | ? (isto) |
+| 3 | `migrations/20261130000000_prodano_iz_narudzbi.sql` | prodano iz narudžbi (Ademova kasa grana) | da | da | ne |
+| 4 | `migrations/20261130010000_dodaj_na_stanje.sql` | gazda dodaje robu na stanje (kasa grana) | da | da | ne |
+| 5 | `migrations/20261202000000_preuzimam.sql` | šanker preuzima narudžbu | ne | da | ne |
+| 6 | `migrations/20261202010000_storno.sql` | storno narudžbe sa razlogom | ne | da | ne |
+| 7 | `migrations/20261202020000_vise_konobara.sql` | više konobara u smjeni, provjera stanja | ne | da | ne |
+| 8 | `migrations/20261202030000_sef_smjene.sql` | šef smjene, zamjena šefa, završetak smjene konobara, prekidač u panelu superadmina | ne | da (dopune posebno: `izdanja/dev/9_…`, `10_…`, `11_zamjena_sefa.sql`) | ne |
+| 9 | `migrations/20261203000000_uredjaj_i_prodaja_konobara.sql` | jedan uređaj po radniku u smjeni, odjava na serveru, rad bez šankera, prodaja po konobaru za gazdu | ne | da (`izdanja/dev/12_…`, 03.12.) | ne |
+| 10 | `migrations/20261203010000_prodaja_konobara_svi_lokali.sql` | prodaja po konobaru i u lokalu sa jednim konobarom | da | ? (`izdanja/dev/13_…`) | ne |
+
+„Može ponovo: ne” znači da drugo pokretanje javlja grešku (npr. kolona već postoji). Zato prvo
+pokrenite provjeru ispod.
+
+Uz SQL, u **Edge Functions** na produkciji treba postaviti i funkciju
+`functions/reset-owner-password/index.ts` (nova lozinka za gazdu iz panela superadmina).
+
+## Provjera: šta produkcija već ima
+
+U SQL Editoru produkcije pokrenite ovo. Svaki red sa `ne` treba pokrenuti, redom iz tabele iznad.
+
+```sql
+select '1 toceno_ml' as migracija,
+  case when exists (select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'items' and column_name = 'unit')
+  then 'da' else 'ne' end as ima
+union all select '3 prodano_iz_narudzbi',
+  case when exists (select 1 from pg_proc where proname = 'shift_ordered') then 'da' else 'ne' end
+union all select '5 preuzimam',
+  case when exists (select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'orders' and column_name = 'claimed_by')
+  then 'da' else 'ne' end
+union all select '6 storno',
+  case when exists (select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'orders' and column_name = 'cancelled_at')
+  then 'da' else 'ne' end
+union all select '7 vise_konobara',
+  case when exists (select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'venues' and column_name = 'kasa_mode')
+  then 'da' else 'ne' end
+union all select '8 sef_smjene',
+  case when exists (select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'workers' and column_name = 'can_lead')
+  then 'da' else 'ne' end
+union all select '9 uredjaj_i_prodaja_konobara',
+  case when exists (select 1 from pg_proc where proname = 'waiter_logout') then 'da' else 'ne' end
+union all select '10 prodaja_konobara_svi_lokali',
+  case when exists (select 1 from pg_proc where proname = 'admin_shift_workers'
+    and prosrc like '%from public.orders o%') then 'da' else 'ne' end;
+```
+
+Migracije 2 i 4 nemaju svoju provjeru jer se smiju pokrenuti ponovo: pokreću se uvijek zajedno
+sa 1, odnosno sa 3.
+
+## Postupak na produkciji
+
+1. **Kopija baze prije svega.** Supabase → Database → Backups, ili `pg_dump` (lozinku baze upisujete vi).
+2. Pokrenite provjeru iznad.
+3. Kad je lokal zatvoren, pokrenite redom migracije koje fale, svaku posebno.
+4. Ponovo pokrenite provjeru: svi redovi trebaju biti `da`.
+5. Provjerite da kod Mira sve radi kao i prije: prijava konobara, smjena, obračun kod gazde.
+6. Tek onda nova verzija aplikacije za lokale koji je trebaju.
+7. Lokalu kojem treba više konobara: panel superadmina → ⋮ → „Više konobara u smjeni”, pa gazda
+   u Radnicima označi šefove smjene. Miru to ne uključivati.
+
+Zbirni fajl sa svim migracijama 3–10 redom: `izdanja/produkcija_kasa.sql` (pravi se skriptom
+ispod; `izdanja/` se ne šalje na GitHub).
+
+```powershell
+python tool/za_produkciju.py
+```

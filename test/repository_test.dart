@@ -465,6 +465,18 @@ void main() {
     },
   );
 
+  test('gazda daje novi PIN radniku koji je zaboravio svoj', () async {
+    final amra = (await repo.workerByPin('1111'))!;
+    await expectLater(
+      repo.setWorkerPin(amra.id, '2222'),
+      throwsA(isA<SankoException>()),
+      reason: 'PIN drugog radnika',
+    );
+    await repo.setWorkerPin(amra.id, '5678');
+    expect(await repo.workerByPin('1111'), isNull);
+    expect((await repo.workerByPin('5678'))!.id, amra.id);
+  });
+
   test('PIN je jedinstven i oslobađa se brisanjem radnika', () async {
     await expectLater(
       repo.addWorker(name: 'Ceca', pin: '1111'),

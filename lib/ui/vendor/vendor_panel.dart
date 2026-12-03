@@ -422,6 +422,29 @@ class _VenueRow extends StatelessWidget {
     );
   }
 
+  Future<void> _toggleKasa(BuildContext context) async {
+    final api = VendorScope.of(context);
+    final on = !venue.kasaMode;
+    final ok = await confirm(
+      context,
+      title: on
+          ? '${venue.name}: više konobara u smjeni?'
+          : '${venue.name}: jedan konobar u smjeni?',
+      action: on ? 'Uključi' : 'Isključi',
+      content: Text(
+        on
+            ? 'Smjenu otvara šef smjene (gazda ih označi u Radnicima); ostali '
+                  'konobari uđu u njegovu smjenu i kucaju narudžbe. Stanje i pare '
+                  'broji samo šef. Narudžba bez robe na stanju se odbija.\n\n'
+                  'Konobari trebaju novu verziju aplikacije.'
+            : 'Lokal se vraća na rad sa jednim konobarom: smjenu vodi jedan '
+                  'konobar, a narudžbe se ne provjeravaju prema stanju.',
+      ),
+    );
+    if (!ok || !context.mounted) return;
+    await guard(context, () => api.setKasaMode(venue.id, on));
+  }
+
   @override
   Widget build(BuildContext context) {
     const muted = TextStyle(color: SankoColors.muted, fontSize: 13);
@@ -449,6 +472,17 @@ class _VenueRow extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     _StatusPill(venue: venue),
+                    if (venue.kasaMode) ...[
+                      const SizedBox(width: 6),
+                      const Tooltip(
+                        message: 'Više konobara u smjeni',
+                        child: Icon(
+                          Icons.groups_outlined,
+                          size: 18,
+                          color: SankoColors.muted,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 3),
@@ -508,24 +542,143 @@ class _VenueRow extends StatelessWidget {
                 builder: (_) => _SetDateDialog(venue: venue),
               ),
               'lock' => _lockNow(context),
+              'kasa' => _toggleKasa(context),
+              'password' => showDialog<void>(
+                context: context,
+                builder: (_) => _OwnerPasswordDialog(venue: venue),
+              ),
               _ => showDialog<void>(
                 context: context,
                 builder: (_) => _AddVenueDialog(venue: venue),
               ),
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'date', child: Text('Postavi datum')),
-              PopupMenuItem(value: 'lock', child: Text('Zaključaj odmah')),
-              PopupMenuItem(
-                value: 'venue',
-                child: Text('Dodaj lokal ovoj firmi'),
+            itemBuilder: (_) => [
+              const _MenuHeader('Pretplata'),
+              const _MenuRow(
+                value: 'date',
+                icon: Icons.event_outlined,
+                text: 'Postavi datum',
               ),
+              const _MenuRow(
+                value: 'lock',
+                icon: Icons.lock_outline,
+                text: 'Zaključaj odmah',
+              ),
+              const PopupMenuDivider(),
+              const _MenuHeader('Lokal'),
+              _MenuRow(
+                value: 'kasa',
+                icon: Icons.groups_outlined,
+                text: 'Više konobara u smjeni',
+                subtitle: venue.kasaMode
+                    ? 'Uključeno: šef smjene, provjera stanja'
+                    : 'Isključeno: jedan konobar vodi smjenu',
+                trailing: IgnorePointer(
+                  child: Switch(value: venue.kasaMode, onChanged: (_) {}),
+                ),
+              ),
+              const _MenuRow(
+                value: 'venue',
+                icon: Icons.add_business_outlined,
+                text: 'Dodaj lokal ovoj firmi',
+              ),
+              if (venue.ownerEmails.isNotEmpty) ...[
+                const PopupMenuDivider(),
+                const _MenuHeader('Gazda'),
+                const _MenuRow(
+                  value: 'password',
+                  icon: Icons.key_outlined,
+                  text: 'Nova lozinka za gazdu',
+                ),
+              ],
             ],
           ),
         ],
       ),
     );
   }
+}
+
+/// Naslov grupe u meniju kafića.
+class _MenuHeader extends PopupMenuEntry<String> {
+  const _MenuHeader(this.text);
+
+  final String text;
+
+  @override
+  double get height => 32;
+
+  @override
+  bool represents(String? value) => false;
+
+  @override
+  State<_MenuHeader> createState() => _MenuHeaderState();
+}
+
+class _MenuHeaderState extends State<_MenuHeader> {
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Text(
+        widget.text.toUpperCase(),
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+          color: SankoColors.muted,
+        ),
+      ),
+    );
+  }
+}
+
+/// Stavka menija kafića: ikonica, tekst, po želji opis i prekidač desno.
+class _MenuRow extends PopupMenuItem<String> {
+  const _MenuRow({
+    required String super.value,
+    required this.icon,
+    required this.text,
+    this.subtitle,
+    this.trailing,
+  }) : super(child: null);
+
+  final IconData icon;
+  final String text;
+  final String? subtitle;
+  final Widget? trailing;
+
+  @override
+  double get height => subtitle == null ? 44 : 58;
+
+  @override
+  Widget? get child => SizedBox(
+    width: 300,
+    child: Row(
+      children: [
+        Icon(icon, size: 20, color: SankoColors.muted),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(text, style: const TextStyle(fontSize: 14)),
+              if (subtitle != null)
+                Text(
+                  subtitle!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: SankoColors.muted,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        ?trailing,
+      ],
+    ),
+  );
 }
 
 class _ExtendDialog extends StatefulWidget {
@@ -707,6 +860,132 @@ class _SetDateDialogState extends State<_SetDateDialog> {
             if (saved && context.mounted) Navigator.pop(context);
           },
           child: const Text('Sačuvaj'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Gazda je zaboravio lozinku: prodavac postavlja novu privremenu i predaje mu je.
+class _OwnerPasswordDialog extends StatefulWidget {
+  const _OwnerPasswordDialog({required this.venue});
+
+  final VendorVenue venue;
+
+  @override
+  State<_OwnerPasswordDialog> createState() => _OwnerPasswordDialogState();
+}
+
+class _OwnerPasswordDialogState extends State<_OwnerPasswordDialog> {
+  late String _email = widget.venue.ownerEmails.first;
+  final _password = TextEditingController(text: generatePassword());
+  bool _busy = false;
+  bool _done = false;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final api = VendorScope.of(context);
+    setState(() => _busy = true);
+    final ok = await guard(
+      context,
+      () => api.resetOwnerPassword(_email, _password.text),
+    );
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _done = ok;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_done) return _saved();
+    final emails = widget.venue.ownerEmails;
+    return AlertDialog(
+      title: const Text('Nova lozinka za gazdu'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Stara lozinka prestaje važiti. Gazda se prijavljuje novom i '
+              'odmah je mijenja dugmetom Promijeni lozinku.',
+            ),
+            const SizedBox(height: 14),
+            if (emails.length > 1)
+              DropdownButtonFormField<String>(
+                initialValue: _email,
+                decoration: const InputDecoration(labelText: 'Gazda'),
+                items: [
+                  for (final e in emails)
+                    DropdownMenuItem(value: e, child: Text(e)),
+                ],
+                onChanged: (e) => setState(() => _email = e ?? _email),
+              )
+            else
+              Text(_email, style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _password,
+              decoration: InputDecoration(
+                labelText: 'Privremena lozinka',
+                suffixIcon: IconButton(
+                  tooltip: 'Nova lozinka',
+                  icon: const Icon(Icons.refresh),
+                  onPressed: () => _password.text = generatePassword(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Odustani'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _save,
+          child: const Text('Postavi lozinku'),
+        ),
+      ],
+    );
+  }
+
+  Widget _saved() {
+    final text =
+        'Šanko, nova lozinka za $_email: ${_password.text}\n'
+        'Nakon prijave je promijenite dugmetom Promijeni lozinku.';
+    return AlertDialog(
+      title: const Text('Lozinka je promijenjena'),
+      content: SizedBox(
+        width: 420,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: SankoColors.paper,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: SelectableText(text, style: const TextStyle(height: 1.5)),
+        ),
+      ),
+      actions: [
+        TextButton.icon(
+          icon: const Icon(Icons.copy, size: 18),
+          label: const Text('Kopiraj'),
+          onPressed: () => Clipboard.setData(ClipboardData(text: text)),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Gotovo'),
         ),
       ],
     );

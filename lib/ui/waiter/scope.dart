@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../data/repository.dart';
@@ -62,4 +64,18 @@ Future<void> refreshWithMessage(
         content: Text(error ?? 'Artikli su osvježeni'),
       ),
     );
+}
+
+/// Odjava radnika: nazad na ekran za PIN, a prijava se briše i na serveru, da se
+/// radnik može prijaviti na drugom uređaju.
+void logOut(BuildContext context, {String? message}) {
+  final sync = SyncScope.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  Navigator.popUntil(context, (r) => r.isFirst);
+  unawaited(sync.logout());
+  if (message != null) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
 }

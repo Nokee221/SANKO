@@ -1,4 +1,5 @@
 import 'package:sanko/data/db.dart';
+import 'package:sanko/data/kasa.dart';
 import 'package:sanko/data/models.dart';
 import 'package:sanko/data/orders.dart';
 import 'package:sanko/data/repository.dart';
@@ -23,6 +24,25 @@ Future<Database> openTestDb({bool isolate = true}) {
   );
 }
 
+/// Kasa način na serveru u testovima: dijele ga svi telefoni istog servera.
+class FakeKasa {
+  bool mode = false;
+
+  /// Radnici koje je gazda označio kao šefove smjene; prazno: svi mogu.
+  final leads = <String>{};
+
+  /// Konobari koji su ušli u smjenu, po smjeni: worker id → ime i stanje.
+  final members = <String, Map<String, ({String name, ShiftMember member})>>{};
+
+  bool canLead(String workerId) => leads.isEmpty || leads.contains(workerId);
+
+  /// Prijave na serveru: uređaj → radnik.
+  final sessions = <String, String>{};
+
+  /// Lokal ima šankera.
+  bool hasBar = true;
+}
+
 /// Server u testovima: druga lokalna baza koja igra ulogu Supabasea.
 /// Jedan primjerak predstavlja vezu jednog telefona (jednu prijavu).
 class FakeBackend implements WaiterBackend {
@@ -38,6 +58,184 @@ class FakeBackend implements WaiterBackend {
   /// Simulira telefon bez mreže.
   bool offline = false;
   String? sessionWorkerId;
+
+  static final _kasa = Expando<FakeKasa>();
+
+  /// Kasa način lokala; isti za sve telefone ovog servera.
+  FakeKasa get kasa => _kasa[server] ??= FakeKasa();
+
+  Future<Worker> _me() async =>
+      (await server.workers()).firstWhere((w) => w.id == sessionWorkerId);
+
+  bool _inShift(Order o, Shift s) =>
+      !o.createdAt.isBefore(s.openedAt) &&
+      (s.closedAt == null || !o.createdAt.isAfter(s.closedAt!));
+
+  /// Porcija ostalo po artiklu u smjeni, kao private.shift_portions_left.
+  Future<Map<String, ({String name, int units, int portions})>> _left(
+    Shift shift,
+  ) async {
+    final ordered = <String, int>{};
+    for (final o in orders) {
+      if (o.isCancelled || !_inShift(o, shift)) continue;
+      for (final l in o.lines) {
+        ordered[l.itemId] = (ordered[l.itemId] ?? 0) + l.qty;
+      }
+    }
+    final lines = (await server.obracunForShift(shift.id)).lines;
+    return {
+      for (final l in lines)
+        l.itemId: () {
+          final units =
+              l.opening + l.received - (ordered[l.itemId] ?? 0) * l.portion;
+          return (
+            name: l.name,
+            units: units,
+            portions: (units / l.portion).floor(),
+          );
+        }(),
+    };
+  }
+
+  @override
+  Future<VenueShift> fetchVenueShift() async {
+    _requireNetwork();
+    final open = await server.openShift();
+    final lead = kasa.canLead(sessionWorkerId!);
+    if (open == null) {
+      return VenueShift(
+        kasaMode: kasa.mode,
+        canLead: lead,
+        hasBar: kasa.hasBar,
+      );
+    }
+    return VenueShift(
+      kasaMode: kasa.mode,
+      canLead: lead,
+      hasBar: kasa.hasBar,
+      shiftId: open.id,
+      seq: open.seq,
+      chiefName: open.workerName,
+      openedAt: open.openedAt,
+      chief: open.workerId == sessionWorkerId,
+      member: kasa.members[open.id]?[sessionWorkerId]?.member,
+    );
+  }
+
+  @override
+  Future<VenueShift> joinShift() async {
+    _requireNetwork();
+    if (!kasa.mode) {
+      throw SankoException('Ovaj lokal radi sa jednim konobarom u smjeni.');
+    }
+    final open = await server.openShift();
+    if (open == null) {
+      throw SankoException('Nema otvorene smjene. Šef smjene je prvo otvara.');
+    }
+    if (open.workerId != sessionWorkerId) {
+      final me = await _me();
+      (kasa.members[open.id] ??= {}).putIfAbsent(
+        me.id,
+        () => (name: me.name, member: ShiftMember(joinedAt: DateTime.now())),
+      );
+    }
+    return fetchVenueShift();
+  }
+
+  @override
+  Future<void> memberFinish(String shiftId) async {
+    _requireNetwork();
+    final members = kasa.members[shiftId];
+    final m = members?[sessionWorkerId];
+    if (m == null) throw SankoException('Niste u ovoj smjeni.');
+    members![sessionWorkerId!] = (
+      name: m.name,
+      member: ShiftMember(
+        joinedAt: m.member.joinedAt,
+        finishedAt: m.member.finishedAt ?? DateTime.now(),
+      ),
+    );
+  }
+
+  @override
+  Future<void> takeOverShift(String shiftId) async {
+    _requireNetwork();
+    final shift = await server.shiftById(shiftId);
+    if (shift.closedAt != null) {
+      throw SankoException('Smjena više nije otvorena.');
+    }
+    if (shift.workerId == sessionWorkerId) return;
+    if (!kasa.canLead(sessionWorkerId!)) {
+      throw SankoException(
+        'Šefa smjene može preuzeti samo radnik kojeg je gazda označio kao šefa.',
+      );
+    }
+    final members = kasa.members[shiftId] ??= {};
+    members.putIfAbsent(
+      shift.workerId,
+      () => (
+        name: shift.workerName,
+        member: ShiftMember(joinedAt: shift.openedAt),
+      ),
+    );
+    members.remove(sessionWorkerId);
+    await db.update(
+      'shifts',
+      {'worker_id': sessionWorkerId},
+      where: 'id = ?',
+      whereArgs: [shiftId],
+    );
+    await _takeOver(shiftId);
+  }
+
+  @override
+  Future<List<Order>> fetchMyShiftOrders(String shiftId) async {
+    _requireNetwork();
+    final shift = await server.shiftById(shiftId);
+    final me = await _me();
+    return [
+      for (final o in orders.reversed)
+        if (o.workerName == me.name && _inShift(o, shift)) o,
+    ];
+  }
+
+  @override
+  Future<List<ShiftWorker>> fetchShiftWorkers(String shiftId) async {
+    _requireNetwork();
+    final shift = await server.shiftById(shiftId);
+    int sold(String name) => orders
+        .where(
+          (o) => o.workerName == name && !o.isCancelled && _inShift(o, shift),
+        )
+        .fold(0, (sum, o) => sum + o.total);
+    return [
+      ShiftWorker(
+        workerId: shift.workerId,
+        name: shift.workerName,
+        chief: true,
+        sold: sold(shift.workerName),
+      ),
+      for (final e in (kasa.members[shiftId] ?? const {}).entries)
+        ShiftWorker(
+          workerId: e.key,
+          name: e.value.name,
+          chief: false,
+          sold: sold(e.value.name),
+          finishedAt: e.value.member.finishedAt,
+        ),
+    ];
+  }
+
+  @override
+  Future<Map<String, int>> fetchStock() async {
+    _requireNetwork();
+    final open = await server.openShift();
+    if (!kasa.mode || open == null) return const {};
+    return {
+      for (final e in (await _left(open)).entries)
+        e.key: e.value.portions < 0 ? 0 : e.value.portions,
+    };
+  }
 
   void _requireNetwork() {
     if (offline) throw const OfflineException();
@@ -61,6 +259,19 @@ class FakeBackend implements WaiterBackend {
         code: 'wrong_pin',
       );
     }
+    // Kasa način: radnik u otvorenoj smjeni ne smije biti prijavljen na dva uređaja.
+    if (kasa.mode && await _inOpenShift(worker.id)) {
+      final elsewhere = kasa.sessions.entries.any(
+        (e) => e.key != deviceId && e.value == worker.id,
+      );
+      if (elsewhere) {
+        throw SankoException(
+          'Već ste prijavljeni u ovoj smjeni na drugom uređaju. Odjavite se tamo, '
+          'ili neka gazda u Radnicima klikne „Odjavi sa uređaja”.',
+        );
+      }
+    }
+    kasa.sessions[deviceId] = worker.id;
     sessionWorkerId = worker.id;
     return LoginResult.ok(
       workerId: worker.id,
@@ -68,6 +279,21 @@ class FakeBackend implements WaiterBackend {
       venueName: 'Centar',
       role: worker.role,
     );
+  }
+
+  Future<bool> _inOpenShift(String workerId) async {
+    final open = await server.openShift();
+    if (open == null) return false;
+    if (open.workerId == workerId) return true;
+    final m = kasa.members[open.id]?[workerId];
+    return m != null && !m.member.finished;
+  }
+
+  @override
+  Future<void> logout() async {
+    _requireNetwork();
+    kasa.sessions.remove(deviceId);
+    sessionWorkerId = null;
   }
 
   /// Oznaka ovog telefona; smjenu vodi telefon koji ju je zadnji otvorio ili nastavio.
@@ -90,10 +316,28 @@ class FakeBackend implements WaiterBackend {
       }
       throw SankoException('Smjenu još nije zaključio/la ${open.workerName}.');
     }
+    if (kasa.mode && !kasa.canLead(sessionWorkerId!) && !_standIn) {
+      throw SankoException(
+        'Smjenu otvara šef smjene. Sačekajte da je otvori, pa uđite u nju.',
+      );
+    }
     final shift = await server.startShift(sessionWorkerId!);
     await _takeOver(shift.id);
     return server.exportShift(shift.id);
   }
+
+  /// Zamjena šefa: kao startShift, ali i radnik koji nije označen kao šef.
+  @override
+  Future<RemoteShift> startShiftStandIn(String newShiftId) async {
+    _standIn = true;
+    try {
+      return await startShift(newShiftId);
+    } finally {
+      _standIn = false;
+    }
+  }
+
+  bool _standIn = false;
 
   @override
   Future<RemoteShift> fetchShift(String shiftId) async {
@@ -280,6 +524,23 @@ class FakeBackend implements WaiterBackend {
     final worker = (await server.workers()).firstWhere(
       (w) => w.id == sessionWorkerId,
     );
+    // Kasa način: kuca samo šef ili konobar koji je u smjeni i nije je završio.
+    if (kasa.mode) {
+      final open = await server.openShift();
+      if (open != null && open.workerId != worker.id) {
+        final m = kasa.members[open.id]?[worker.id];
+        if (m == null) {
+          throw SankoException(
+            'Prvo uđite u smjenu koju vodi ${open.workerName}.',
+          );
+        }
+        if (m.member.finished) {
+          throw SankoException(
+            'Završili ste svoju smjenu; narudžbe više ne možete kucati.',
+          );
+        }
+      }
+    }
     final table = order.tableId == null
         ? null
         : (await server.tables()).firstWhere((t) => t.id == order.tableId);
@@ -302,6 +563,21 @@ class FakeBackend implements WaiterBackend {
       ],
     );
     orders.add(placed);
+    // Kasa način: kao server, narudžba ne smije spustiti stanje ispod nule.
+    final open = kasa.mode ? await server.openShift() : null;
+    if (open != null) {
+      final left = await _left(open);
+      final ids = {for (final l in placed.lines) l.itemId};
+      final short = [
+        for (final id in ids)
+          if (left[id] case final l? when l.units < 0)
+            '${l.name} (još ${l.portions + placed.lines.where((x) => x.itemId == id).fold(0, (s, x) => s + x.qty)})',
+      ];
+      if (short.isNotEmpty) {
+        orders.remove(placed);
+        throw SankoException('Nema dovoljno na stanju: ${short.join(', ')}.');
+      }
+    }
     return placed;
   }
 
@@ -311,7 +587,7 @@ class FakeBackend implements WaiterBackend {
     if (!mine) {
       return [
         for (final o in orders)
-          if (!o.isDone) o,
+          if (!o.isDone && !o.isCancelled) o,
       ];
     }
     final name = (await server.workers())
@@ -331,6 +607,7 @@ class FakeBackend implements WaiterBackend {
     final shift = await server.shiftById(shiftId);
     final totals = <String, int>{};
     for (final o in orders) {
+      if (o.isCancelled) continue;
       if (o.createdAt.isBefore(shift.openedAt)) continue;
       if (shift.closedAt != null && o.createdAt.isAfter(shift.closedAt!)) {
         continue;
@@ -347,15 +624,54 @@ class FakeBackend implements WaiterBackend {
     _requireNetwork();
     final i = orders.indexWhere((o) => o.id == orderId);
     final o = orders[i];
-    orders[i] = Order(
-      id: o.id,
-      number: o.number,
-      workerName: o.workerName,
-      tableName: o.tableName,
-      note: o.note,
-      createdAt: o.createdAt,
-      doneAt: done ? DateTime.now() : null,
-      lines: o.lines,
+    orders[i] = o.copyWith(doneAt: () => done ? DateTime.now() : null);
+  }
+
+  @override
+  Future<Order> cancelOrder(String orderId, String reason) async {
+    _requireNetwork();
+    final i = orders.indexWhere((o) => o.id == orderId);
+    final o = orders[i];
+    if (o.isCancelled) return o;
+    final me = (await server.workers()).firstWhere(
+      (w) => w.id == sessionWorkerId,
     );
+    if (o.workerName != me.name) {
+      throw SankoException(
+        'Stornirati može samo konobar koji je narudžbu kucao.',
+      );
+    }
+    if (reason.trim().isEmpty) throw SankoException('Upišite razlog storna.');
+    orders[i] = o.copyWith(
+      cancelledAt: () => DateTime.now(),
+      cancelReason: () => reason.trim(),
+    );
+    return orders[i];
+  }
+
+  @override
+  Future<Order> claimOrder(String orderId, {required bool claim}) async {
+    _requireNetwork();
+    final i = orders.indexWhere((o) => o.id == orderId);
+    final o = orders[i];
+    final me = (await server.workers()).firstWhere(
+      (w) => w.id == sessionWorkerId,
+    );
+    // Kao server: tuđu preuzetu narudžbu nije moguće preuzeti.
+    if (claim && o.isClaimed && o.claimedById != me.id) {
+      throw SankoException('Narudžbu već sprema ${o.claimedByName}.');
+    }
+    if (claim) {
+      orders[i] = o.copyWith(
+        claimedById: () => me.id,
+        claimedByName: () => me.name,
+      );
+    } else if (o.claimedById == me.id) {
+      orders[i] = o.copyWith(
+        claimedById: () => null,
+        claimedByName: () => null,
+      );
+    }
+    return orders[i];
   }
 }

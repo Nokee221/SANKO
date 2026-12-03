@@ -140,6 +140,20 @@ class FakeVendorApi extends VendorApi {
     return 'MOST42';
   }
 
+  final passwords = <String, String>{};
+
+  @override
+  Future<void> setKasaMode(String venueId, bool on) async {
+    final i = venues.indexWhere((v) => v.id == venueId);
+    venues[i] = venues[i].withKasaMode(on);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> resetOwnerPassword(String email, String password) async {
+    passwords[email] = password;
+  }
+
   @override
   Future<void> setPrice(int value) async {
     price = value;
@@ -288,6 +302,42 @@ void main() {
     await tester.tap(find.text('Gotovo'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Kafe Dva, Most'), findsOneWidget);
+  });
+
+  testWidgets('gazda koji je zaboravio lozinku dobija novu privremenu', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.tap(find.byTooltip('Još').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nova lozinka za gazdu'));
+    await tester.pumpAndSettle();
+    final password = tester
+        .widget<TextField>(find.widgetWithText(TextField, 'Privremena lozinka'))
+        .controller!
+        .text;
+    await tester.tap(find.text('Postavi lozinku'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lozinka je promijenjena'), findsOneWidget);
+    expect(find.textContaining(password), findsOneWidget);
+    expect(api.passwords.values.single, password);
+  });
+
+  testWidgets('superadmin uključuje lokalu više konobara u smjeni', (
+    tester,
+  ) async {
+    await pump(tester);
+    expect(find.byTooltip('Više konobara u smjeni'), findsNothing);
+    await tester.tap(find.byTooltip('Još').first);
+    await tester.pumpAndSettle();
+    await shot('23_prodavac_meni');
+    await tester.tap(find.text('Više konobara u smjeni'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Uključi'));
+    await tester.pumpAndSettle();
+    expect(api.venues.where((v) => v.kasaMode), hasLength(1));
+    expect(find.byTooltip('Više konobara u smjeni'), findsOneWidget);
   });
 
   testWidgets('uplate: zbirovi i promjena cijene', (tester) async {

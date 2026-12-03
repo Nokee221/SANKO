@@ -211,7 +211,7 @@ void main() {
     expect(find.text('Obračun'), findsWidgets);
     expect(find.textContaining('još nije zaključena'), findsOneWidget);
     await _shot('01_obracun_dan');
-    await tap(find.textContaining('Smjena 1, Amra'));
+    await tap(find.text('Smjena 1'));
     expect(find.text('Manjak 10,00 KM'), findsOneWidget);
     expect(find.text('SPRITE'), findsOneWidget);
     await _shot('02_obracun_smjena');
@@ -227,7 +227,7 @@ void main() {
     await _shot('04_ispravka_dijalog');
     await tap(find.text('Odustani'));
 
-    await tap(find.textContaining('Smjena 3, Amra'));
+    await tap(find.text('Smjena 3'));
     await tap(find.text('Zaključi smjenu').first);
     await withKeyboard();
     await _shot('05_zakljucenje_dijalog');

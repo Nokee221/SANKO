@@ -4,6 +4,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../config.dart';
+
 // Ispravke zaključenih smjena; na telefonu se ne koriste, ali baza ima isti oblik svuda.
 const _corrections = '''
   CREATE TABLE corrections (
@@ -221,12 +223,12 @@ Future<Database> openAppDatabase() async {
     sqfliteFfiInit();
     final dir = await getApplicationSupportDirectory();
     return databaseFactoryFfi.openDatabase(
-      p.join(dir.path, 'sanko.db'),
+      p.join(dir.path, localDbName),
       options: options,
     );
   }
   return databaseFactory.openDatabase(
-    p.join(await getDatabasesPath(), 'sanko.db'),
+    p.join(await getDatabasesPath(), localDbName),
     options: options,
   );
 }

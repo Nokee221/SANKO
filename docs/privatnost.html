@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="bs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Šanko – Politika privatnosti</title>
+<style>
+  :root { --navy: #0F1B33; --brass: #C9A45C; --ink: #1B2333; --muted: #5B6475; --paper: #F4F5F8; }
+  body { margin: 0; background: var(--paper); color: var(--ink);
+         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: var(--navy); color: #fff; padding: 32px 16px; }
+  header div, main { max-width: 760px; margin: 0 auto; }
+  header h1 { margin: 0; font-size: 30px; }
+  header p { margin: 6px 0 0; color: var(--brass); font-weight: 600; }
+  main { padding: 24px 16px 48px; }
+  h2 { font-size: 20px; margin-top: 32px; }
+  li { margin: 4px 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<header><div>
+  <h1>Šanko</h1>
+  <p>Politika privatnosti</p>
+</div></header>
+<main>
+<p class="muted">Važi od 1. decembra 2026.</p>
+
+<p>Šanko je aplikacija za vođenje knjige šanka u kafićima, barovima i restoranima (dalje:
+„aplikacija”). Ovaj dokument objašnjava koje podatke aplikacija obrađuje, zašto i kako ih štitimo.
+Odgovorni za obradu podataka je <strong>[NAZIV FIRME ILI IME I PREZIME, ADRESA]</strong>
+(dalje: „mi”).</p>
+
+<h2>Ko koristi aplikaciju</h2>
+<p>Aplikaciju koriste lokali sa kojima imamo ugovor o pretplati: vlasnik ili menadžer lokala
+(„gazda”) i radnici lokala (konobari i šankeri). Nalog za gazdu otvaramo mi, a radnike dodaje gazda.
+Aplikacija nije namijenjena djeci niti široj javnosti.</p>
+
+<h2>Koje podatke obrađujemo</h2>
+<ul>
+  <li><strong>Nalog gazde:</strong> e-mail adresa i lozinka. Lozinka se čuva samo kao šifrovani zapis
+    (hash) i niko je ne može pročitati.</li>
+  <li><strong>Radnici:</strong> ime koje upiše gazda, uloga (konobar ili šank) i PIN od četiri cifre.
+    PIN se čuva samo kao šifrovani zapis (hash).</li>
+  <li><strong>Poslovni podaci lokala:</strong> artikli, prodajne i nabavne cijene, smjene, ulaz robe,
+    stanje, rashod, iznosi predani na kraju smjene (gotovina, kartice, kuhinja), narudžbe i stolovi.</li>
+  <li><strong>Oznaka uređaja:</strong> slučajna oznaka koju aplikacija napravi pri instalaciji. Služi da
+    se zna sa kojeg uređaja je smjena vođena i da se ograniči pogađanje PIN-a.</li>
+  <li><strong>IP adresa pri neuspješnoj prijavi PIN-om:</strong> čuva se najviše jedan dan, samo radi
+    zaštite od pogađanja PIN-a.</li>
+  <li><strong>Telegram (ako ga gazda poveže):</strong> oznaka Telegram razgovora u koji stižu
+    obavještenja o zaključenoj smjeni.</li>
+</ul>
+<p>Aplikacija ne prikuplja lokaciju, kontakte, fotografije, zvuk ni podatke o drugim aplikacijama.
+Ne koristimo reklame ni alate za praćenje i ne prodajemo podatke.</p>
+
+<h2>Zašto obrađujemo podatke</h2>
+<ul>
+  <li>da radnici mogu voditi smjenu, a gazda vidjeti obračun, stanje robe i izvještaje svog lokala;</li>
+  <li>da prijava bude sigurna (nalog gazde, PIN radnika, zaštita od pogađanja PIN-a);</li>
+  <li>da gazda dobije obavještenje kad se smjena zaključi, ako je to uključio.</li>
+</ul>
+<p>Pravni osnov je izvršenje ugovora sa lokalom i naš legitimni interes da usluga bude sigurna.</p>
+
+<h2>Ko vidi podatke</h2>
+<ul>
+  <li>Svaki lokal vidi samo svoje podatke. To osigurava sama baza podataka, pravilima pristupa.</li>
+  <li>Radnik na telefonu vidi samo ono što mu treba za smjenu. Nabavne cijene i zarada vidljivi su
+    samo gazdi.</li>
+  <li>Podaci se čuvaju kod pružaoca usluge <strong>Supabase</strong> (baza podataka i prijava), koji ih
+    obrađuje samo po našem nalogu. Obavještenja na Telegram šalju se preko usluge Telegram, samo u
+    razgovor koji je gazda sam povezao.</li>
+  <li>Mi podatcima lokala pristupamo samo kad je to potrebno za podršku koju lokal zatraži ili za
+    održavanje usluge.</li>
+</ul>
+
+<h2>Zaštita podataka</h2>
+<ul>
+  <li>Sav promet između aplikacije i servera je šifrovan (HTTPS).</li>
+  <li>Lozinke i PIN-ovi čuvaju se samo kao šifrovani zapisi (hash).</li>
+  <li>Pristup produkcijskoj bazi imaju samo ovlaštene osobe.</li>
+</ul>
+
+<h2>Koliko dugo čuvamo podatke</h2>
+<p>Poslovne podatke lokala čuvamo dok traje pretplata. Nakon prestanka pretplate lokal može tražiti
+izvoz ili brisanje podataka; ako to ne zatraži, podatke brišemo najkasnije 12 mjeseci nakon
+prestanka pretplate. IP adrese neuspješnih prijava brišu se nakon jednog dana.</p>
+
+<h2>Vaša prava i brisanje podataka</h2>
+<p>Gazda može u aplikaciji mijenjati i brisati artikle i radnike. Za pristup podacima, ispravku,
+izvoz ili brisanje cijelog naloga i svih podataka lokala pišite na
+<strong>[KONTAKT E-MAIL]</strong>. Radnik se za brisanje svojih podataka može obratiti gazdi
+svog lokala ili nama na isti e-mail. Zahtjev rješavamo u roku od 30 dana.</p>
+
+<h2>Izmjene</h2>
+<p>O većim izmjenama ove politike obavijestićemo lokale prije nego što stupe na snagu. Važeća
+verzija je uvijek na ovoj stranici.</p>
+
+<h2>Kontakt</h2>
+<p><strong>[NAZIV FIRME ILI IME I PREZIME]</strong><br>
+E-mail: <strong>[KONTAKT E-MAIL]</strong></p>
+</main>
+</body>
+</html>

@@ -9,6 +9,7 @@ import '../sync/remote_shift.dart';
 import 'admin_data.dart';
 import 'demo_items.dart';
 import 'errors.dart';
+import 'kasa.dart';
 import 'models.dart';
 import 'orders.dart';
 
@@ -73,6 +74,19 @@ class Repository extends ChangeNotifier implements AdminData {
       'created_at': _nowMs,
       'role': role.name,
     });
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setWorkerPin(String id, String pin) async {
+    if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
+      throw SankoException('PIN mora imati tačno 4 cifre.');
+    }
+    final other = await workerByPin(pin);
+    if (other != null && other.id != id) {
+      throw SankoException('Taj PIN već koristi drugi radnik.');
+    }
+    await _db.update('workers', {'pin': pin}, where: 'id = ?', whereArgs: [id]);
     notifyListeners();
   }
 
@@ -838,6 +852,28 @@ class Repository extends ChangeNotifier implements AdminData {
     });
     notifyListeners();
   }
+
+  /// Više konobara u smjeni postoji samo na serveru.
+  @override
+  Future<bool> multiWaiter() async => false;
+
+  /// Prijave uređaja postoje samo na serveru.
+  @override
+  Future<int> logoutWorker(String id) async => 0;
+
+  /// Šef smjene (kasa način) postoji samo na serveru.
+  @override
+  Future<void> setWorkerLead(String id, bool lead) async {}
+
+  /// Više konobara u smjeni postoji samo na serveru.
+  @override
+  Future<Map<String, List<ShiftWorker>>> shiftWorkers(
+    List<String> shiftIds,
+  ) async => const {};
+
+  /// Narudžbe se vode samo na serveru, pa lokalna baza nema storna.
+  @override
+  Future<List<Order>> cancelledOrders(List<Shift> shifts) async => const [];
 
   @override
   Future<List<ShiftCorrection>> corrections(List<String> shiftIds) async {

@@ -1,3 +1,4 @@
+import '../data/kasa.dart';
 import '../data/models.dart';
 import '../data/orders.dart';
 import 'remote_shift.dart';
@@ -44,6 +45,9 @@ abstract interface class WaiterBackend {
   /// Otvara smjenu za prijavljenog radnika (ili vraća njegovu već otvorenu) sa cijelim stanjem.
   Future<RemoteShift> startShift(String newShiftId);
 
+  /// Kasa način, zamjena šefa: otvara smjenu iako radnik nije označen kao šef.
+  Future<RemoteShift> startShiftStandIn(String newShiftId);
+
   Future<RemoteShift> fetchShift(String shiftId);
 
   /// Kad je zaključena smjena bilo kojeg radnika istog lokala; null dok je otvorena.
@@ -71,6 +75,39 @@ abstract interface class WaiterBackend {
 
   /// Šank označava narudžbu kao gotovu, ili je vraća ako je povučena greškom.
   Future<void> setOrderDone(String orderId, {required bool done});
+
+  /// Šanker preuzima narudžbu ([claim]) ili je pušta; vraća narudžbu kakva je sada.
+  Future<Order> claimOrder(String orderId, {required bool claim});
+
+  /// Konobar stornira svoju narudžbu iz smjene u toku; vraća storniranu narudžbu.
+  Future<Order> cancelOrder(String orderId, String reason);
+
+  /// Kasa način: smjena lokala kako je vidi prijavljeni konobar.
+  Future<VenueShift> fetchVenueShift();
+
+  /// Kasa način: konobar se pridružuje smjeni koju vodi šef.
+  Future<VenueShift> joinShift();
+
+  /// Kasa način: konobar završava svoju smjenu (potvrdi prodaju, bez para).
+  Future<void> memberFinish(String shiftId);
+
+  /// Odjava ovog uređaja na serveru; poslije nje uređaj nema prijave dok se neko
+  /// ponovo ne prijavi PIN-om.
+  Future<void> logout();
+
+  /// Kasa način: šef smjene preuzima otvorenu smjenu; poslije toga je telefon
+  /// preuzima sa [startShift].
+  Future<void> takeOverShift(String shiftId);
+
+  /// Narudžbe prijavljenog konobara u smjeni, najnovije prve.
+  Future<List<Order>> fetchMyShiftOrders(String shiftId);
+
+  /// Konobari u smjeni sa prodajom i predajom; šef prvi.
+  Future<List<ShiftWorker>> fetchShiftWorkers(String shiftId);
+
+  /// Kasa način: koliko porcija je ostalo po artiklu u otvorenoj smjeni lokala;
+  /// prazno kad lokal ne provjerava stanje.
+  Future<Map<String, int>> fetchStock();
 
   /// Koliko je čega naručeno u lokalu od početka smjene, sa svih telefona, po artiklu.
   Future<Map<String, int>> fetchShiftOrdered(String shiftId);

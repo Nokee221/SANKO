@@ -7,6 +7,7 @@ import '../data/admin_data.dart';
 import '../data/demo_items.dart';
 import '../data/errors.dart';
 import '../data/models.dart';
+import '../data/kasa.dart';
 import '../data/orders.dart';
 import '../domain/obracun.dart';
 import '../domain/report.dart';
@@ -114,8 +115,30 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
           id: r['id'] as String,
           name: r['name'] as String,
           role: WorkerRole.parse(r['role']),
+          canLead: r['can_lead'] as bool? ?? false,
         ),
     ];
+  });
+
+  @override
+  Future<bool> multiWaiter() async {
+    // Starija baza nema kolonu; tada lokal radi sa jednim konobarom.
+    try {
+      final row = await _call(
+        () => _client.from('venues').select().eq('id', venueId).single(),
+      );
+      return row['kasa_mode'] as bool? ?? false;
+    } on SankoException {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> setWorkerLead(String id, bool lead) => _write(() async {
+    await _client.rpc(
+      'admin_set_worker_lead',
+      params: {'p_worker_id': id, 'p_lead': lead},
+    );
   });
 
   @override
@@ -134,6 +157,32 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
       },
     ),
   );
+
+  @override
+  Future<int> logoutWorker(String id) => _call(
+    () async =>
+        (await _client.rpc('admin_worker_logout', params: {'p_worker_id': id})
+                as num)
+            .toInt(),
+  );
+
+  @override
+  Future<void> setWorkerPin(String id, String pin) => _write(() async {
+    final worker = await _client
+        .from('workers')
+        .select('name')
+        .eq('id', id)
+        .single();
+    await _client.rpc(
+      'admin_save_worker',
+      params: {
+        'p_venue_id': venueId,
+        'p_name': worker['name'],
+        'p_worker_id': id,
+        'p_pin': pin,
+      },
+    );
+  });
 
   @override
   Future<void> setWorkerRole(String id, WorkerRole role) => _write(() async {
@@ -558,6 +607,62 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
             .order('corrected_at', ascending: true),
       );
       return rows.map(ShiftCorrection.fromRemote).toList();
+    } on SankoException {
+      return const [];
+    }
+  }
+
+  @override
+  Future<Map<String, List<ShiftWorker>>> shiftWorkers(
+    List<String> shiftIds,
+  ) async {
+    if (shiftIds.isEmpty) return const {};
+    // Baza bez skripte za kasa način nema funkciju; obračun tada radi bez konobara.
+    try {
+      final rows = await _call(
+        () => _client.rpc(
+          'admin_shift_workers',
+          params: {'p_shift_ids': shiftIds},
+        ),
+      );
+      return {
+        for (final e in (rows as Map<String, dynamic>).entries)
+          e.key: [
+            for (final w in e.value as List)
+              ShiftWorker.fromJson(w as Map<String, dynamic>),
+          ],
+      };
+    } on SankoException {
+      return const {};
+    }
+  }
+
+  @override
+  Future<List<Order>> cancelledOrders(List<Shift> shifts) async {
+    if (shifts.isEmpty) return const [];
+    final from = shifts
+        .map((s) => s.openedAt)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    final to = shifts.any((s) => s.closedAt == null)
+        ? DateTime.now()
+        : shifts.map((s) => s.closedAt!).reduce((a, b) => a.isAfter(b) ? a : b);
+    // Baza bez skripte za storno nema kolonu; obračun tada radi bez liste storna.
+    try {
+      final rows = await _call(
+        () => _client
+            .from('orders')
+            .select(
+              'id, number, worker_name, table_name, note, created_at, done_at, '
+              'cancelled_at, cancel_reason, '
+              'lines:order_lines(item_id, name:item_name, variant, price, qty)',
+            )
+            .eq('venue_id', venueId)
+            .not('cancelled_at', 'is', null)
+            .gte('created_at', from.toUtc().toIso8601String())
+            .lte('created_at', to.toUtc().toIso8601String())
+            .order('created_at', ascending: true),
+      );
+      return [for (final r in rows) Order.fromJson(r)];
     } on SankoException {
       return const [];
     }

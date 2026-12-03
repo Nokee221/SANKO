@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../config.dart';
 import '../../data/errors.dart';
 import '../../sync/supabase_admin_data.dart';
 import '../../sync/supabase_errors.dart';
@@ -97,7 +98,7 @@ class AdminSession extends ChangeNotifier {
     unawaited(_rememberVenue(selected.id));
   }
 
-  static const _venueKey = 'admin_venue_id';
+  static const _venueKey = isDevDb ? 'dev_admin_venue_id' : 'admin_venue_id';
 
   /// Lokal koji je gazda zadnji gledao, da se sljedeći put otvori on.
   Future<void> _rememberVenue(String id) async {

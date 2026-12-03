@@ -4,6 +4,7 @@ import '../domain/obracun.dart';
 import '../domain/report.dart';
 import '../domain/stats.dart';
 import 'errors.dart';
+import 'kasa.dart';
 import 'models.dart';
 import 'orders.dart';
 
@@ -19,6 +20,21 @@ abstract interface class AdminData implements Listenable {
 
   /// Mijenja ulogu radnika; radnik se odjavljuje sa telefona.
   Future<void> setWorkerRole(String id, WorkerRole role);
+
+  /// Novi PIN radniku koji je zaboravio svoj (stari se ne može pročitati);
+  /// radnik se odjavljuje sa telefona.
+  Future<void> setWorkerPin(String id, String pin);
+
+  /// Odjavljuje radnika sa svih uređaja (npr. pokvaren telefon u smjeni); vraća
+  /// broj odjavljenih uređaja.
+  Future<int> logoutWorker(String id);
+
+  /// Kasa način: označava radnika kao šefa smjene.
+  Future<void> setWorkerLead(String id, bool lead);
+
+  /// Lokal ima uključeno više konobara u smjeni (uključuje prodavac); samo tada
+  /// gazda označava šefove smjene.
+  Future<bool> multiWaiter();
 
   /// Stolovi lokala, za narudžbe.
   Future<List<VenueTable>> tables();
@@ -70,6 +86,13 @@ abstract interface class AdminData implements Listenable {
 
   /// Zapisi o ispravkama datih smjena, najstarije prvo.
   Future<List<ShiftCorrection>> corrections(List<String> shiftIds);
+
+  /// Stornirane narudžbe kucane u vrijeme datih smjena, najstarije prvo.
+  Future<List<Order>> cancelledOrders(List<Shift> shifts);
+
+  /// Kasa način: konobari po smjeni (šef prvi) sa prodajom i predajom; samo
+  /// smjene u kojima je bilo više konobara.
+  Future<Map<String, List<ShiftWorker>>> shiftWorkers(List<String> shiftIds);
 
   /// Sabira [qty] sa početnim stanjem artikla koji još nema zaključenu smjenu i sa
   /// početnim stanjem smjene u toku, ako je artikal u njoj.

@@ -129,7 +129,16 @@ class _SankScreenState extends State<SankScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text('Gotovo: ${order.title}'),
+            // Sa dugmetom bi poruka ostala dok je neko ne skloni; ovako ode sama.
+            persist: false,
+            duration: const Duration(seconds: 4),
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle, color: SankoColors.ok),
+                const SizedBox(width: 10),
+                Expanded(child: Text('Gotovo: ${order.title}')),
+              ],
+            ),
             action: SnackBarAction(
               label: 'Poništi',
               onPressed: () => _undo(order),
@@ -140,6 +149,29 @@ class _SankScreenState extends State<SankScreen> {
       if (mounted) await showError(context, e.message);
     } finally {
       if (mounted) setState(() => _completing.remove(order.id));
+      await _load();
+    }
+  }
+
+  /// Preuzimanje odmah promijeni karticu; server potvrdi ili javi da je neko bio brži.
+  Future<void> _claim(Order order, {required bool claim}) async {
+    final sync = SyncScope.of(context);
+    try {
+      final updated = await sync.claimOrder(
+        widget.worker,
+        order.id,
+        claim: claim,
+      );
+      if (!mounted) return;
+      setState(() {
+        _orders = [
+          for (final o in _orders ?? const <Order>[])
+            o.id == updated.id ? updated : o,
+        ];
+        if (claim) _expanded.add(order.id);
+      });
+    } on SankoException catch (e) {
+      if (mounted) await showError(context, e.message);
       await _load();
     }
   }
@@ -243,6 +275,8 @@ class _SankScreenState extends State<SankScreen> {
                             if (!_expanded.remove(o.id)) _expanded.add(o.id);
                           }),
                           onDone: () => _complete(o),
+                          me: widget.worker.id,
+                          onClaim: (claim) => _claim(o, claim: claim),
                         ),
                       const Padding(
                         padding: EdgeInsets.only(top: 8),
@@ -395,12 +429,69 @@ class _OrderCard extends StatelessWidget {
     required this.expanded,
     required this.onToggle,
     required this.onDone,
+    required this.me,
+    required this.onClaim,
   });
 
   final Order order;
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback onDone;
+
+  /// Prijavljeni šanker.
+  final String me;
+
+  /// Preuzima (true) ili pušta (false) narudžbu.
+  final ValueChanged<bool> onClaim;
+
+  /// Ko sprema narudžbu: dugme za preuzimanje, „Spremam ja” ili ime drugog šankera.
+  Widget _claimRow() {
+    if (!order.isClaimed) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: ModeColors.narudzba,
+            minimumSize: const Size(0, 44),
+            textStyle: const TextStyle(
+              fontFamily: 'Manrope',
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          onPressed: () => onClaim(true),
+          icon: const Icon(Icons.pan_tool_alt_outlined, size: 20),
+          label: const Text('Preuzimam'),
+        ),
+      );
+    }
+    final mine = order.claimedById == me;
+    return Row(
+      children: [
+        Icon(
+          mine ? Icons.check_circle : Icons.person,
+          size: 20,
+          color: mine ? ModeColors.ulaz : WaiterColors.muted,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            mine ? 'Spremam ja' : 'Sprema ${order.claimedByName ?? ''}',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: mine ? ModeColors.ulaz : WaiterColors.muted,
+            ),
+          ),
+        ),
+        if (mine)
+          TextButton(
+            onPressed: () => onClaim(false),
+            child: const Text('Pusti'),
+          ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -489,6 +580,8 @@ class _OrderCard extends StatelessWidget {
                       color: WaiterColors.muted,
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  _claimRow(),
                   if (expanded) ...[
                     const Divider(height: 20),
                     for (final l in order.lines)

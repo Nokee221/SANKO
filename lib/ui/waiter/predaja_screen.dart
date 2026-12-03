@@ -53,6 +53,11 @@ class _PredajaScreenState extends State<PredajaScreen> {
     );
     final difference = result.difference!;
     final anomalies = obracun.lines.where((l) => l.hasAnomaly).toList();
+    // Kasa način: konobari koji još nisu završili svoju smjenu.
+    final unfinished = await SyncScope.of(
+      context,
+    ).unfinishedMembers(widget.shiftId);
+    if (!mounted) return;
     final ok = await confirm(
       context,
       title: 'Zaključiti smjenu?',
@@ -82,6 +87,14 @@ class _PredajaScreenState extends State<PredajaScreen> {
             Text(
               'Prebrojano je više nego što je bilo: '
               '${anomalies.map((l) => l.name).join(', ')}.',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+          if (unfinished.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Još nisu završili svoju smjenu: ${unfinished.join(', ')}. '
+              'Njihove narudžbe poslije zaključenja ne ulaze u ovu smjenu.',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ],

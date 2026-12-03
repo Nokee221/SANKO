@@ -65,6 +65,8 @@ class _PinScreenState extends State<PinScreen> {
   @override
   Widget build(BuildContext context) {
     final sync = SyncScope.of(context);
+    // Nizak ekran telefona (npr. 16:9): manji razmak iznad PIN-a, da tipke stanu.
+    final compact = MediaQuery.sizeOf(context).height < 740;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // Svijetle ikone statusne trake na tamnoj podlozi.
       value: SystemUiOverlayStyle.light,
@@ -92,7 +94,7 @@ class _PinScreenState extends State<PinScreen> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 36),
+                    SizedBox(height: compact ? 12 : 36),
                     const Text(
                       'Unesite svoj PIN',
                       style: TextStyle(color: Colors.white70, fontSize: 16),
@@ -120,7 +122,7 @@ class _PinScreenState extends State<PinScreen> {
                       ],
                     ),
                     SizedBox(
-                      height: 60,
+                      height: compact ? 48 : 60,
                       child: Center(
                         child: _busy
                             ? const SizedBox.square(

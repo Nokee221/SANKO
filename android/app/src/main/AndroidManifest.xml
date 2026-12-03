@@ -2,7 +2,7 @@
     <!-- Slanje smjena na server. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <application
-        android:label="sanko"
+        android:label="Šanko"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

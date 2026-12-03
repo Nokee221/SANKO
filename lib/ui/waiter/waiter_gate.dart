@@ -140,7 +140,7 @@ class WaiterHeader extends StatelessWidget {
                 tooltip: 'Odjava',
                 icon: const Icon(Icons.logout),
                 color: Colors.white70,
-                onPressed: () => Navigator.popUntil(context, (r) => r.isFirst),
+                onPressed: () => logOut(context),
               ),
             ],
           ),
@@ -564,6 +564,8 @@ class ModeTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Telefon sa niskim ekranom (npr. 16:9): manja ikona i razmaci, da tri pločice stanu.
+    final compact = MediaQuery.sizeOf(context).height < 740;
     final accent = color;
     return Expanded(
       child: Material(
@@ -614,15 +616,17 @@ class ModeTile extends StatelessWidget {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 18, 22, 20),
+                  padding: compact
+                      ? const EdgeInsets.fromLTRB(24, 12, 22, 14)
+                      : const EdgeInsets.fromLTRB(24, 18, 22, 20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
                           Container(
-                            width: 46,
-                            height: 46,
+                            width: compact ? 38 : 46,
+                            height: compact ? 38 : 46,
                             decoration: BoxDecoration(
                               color: accent.withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(15),
@@ -707,16 +711,48 @@ class ModeTile extends StatelessWidget {
   }
 }
 
-class _Summary extends StatelessWidget {
+/// Obračun upravo zaključene smjene. Konobar se sam odjavi nakon [_autoLogout],
+/// da sljedeći na ovom uređaju ne radi pod njegovim imenom.
+class _Summary extends StatefulWidget {
   const _Summary({required this.shiftId});
 
   final String shiftId;
 
   @override
+  State<_Summary> createState() => _SummaryState();
+}
+
+const _autoLogout = 60;
+
+class _SummaryState extends State<_Summary> {
+  int _left = _autoLogout;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (_left <= 1) {
+        _timer?.cancel();
+        logOut(context, message: 'Smjena je zaključena. Odjavljeni ste.');
+        return;
+      }
+      setState(() => _left--);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Loader<Obracun>(
-        load: (repo) => repo.obracunForShift(shiftId),
+        load: (repo) => repo.obracunForShift(widget.shiftId),
         builder: (context, o) {
           final sold = o.lines.where((l) => l.consumed != 0).toList();
           return Column(
@@ -875,9 +911,11 @@ class _Summary extends StatelessWidget {
                     width: double.infinity,
                     child: FilledButton(
                       style: _brassOnNavy,
-                      onPressed: () =>
-                          Navigator.popUntil(context, (r) => r.isFirst),
-                      child: const Text('Odjava'),
+                      onPressed: () {
+                        _timer?.cancel();
+                        logOut(context);
+                      },
+                      child: Text('Odjava ($_left s)'),
                     ),
                   ),
                 ),

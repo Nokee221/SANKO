@@ -41,10 +41,15 @@ class Worker {
     this.pin = '',
     this.active = true,
     this.role = WorkerRole.konobar,
+    this.canLead = false,
   });
 
   final String id;
   final String name;
+
+  /// Kasa način: gazda ga je označio kao šefa smjene (može otvoriti i preuzeti
+  /// smjenu). Ovo je dozvola, ne raspored.
+  final bool canLead;
 
   /// Poznat samo na telefonu radnika; u admin panelu je prazan.
   final String pin;
@@ -158,6 +163,7 @@ class Shift {
     required this.openedAt,
     this.closedAt,
     this.closedByAdmin = false,
+    this.standIn = false,
   });
 
   final String id;
@@ -175,6 +181,9 @@ class Shift {
   /// Smjenu je iz admin panela zaključio gazda, a ne konobar.
   final bool closedByAdmin;
 
+  /// Kasa način: smjenu je vodila zamjena šefa (šefa nije bilo).
+  final bool standIn;
+
   bool get isClosed => closedAt != null;
 
   /// Red iz Supabasea.
@@ -189,6 +198,7 @@ class Shift {
         ? null
         : DateTime.parse(r['closed_at'] as String).toLocal(),
     closedByAdmin: r['closed_by_admin'] as bool? ?? false,
+    standIn: r['stand_in'] as bool? ?? false,
   );
 
   factory Shift.fromRow(Map<String, Object?> r) => Shift(
