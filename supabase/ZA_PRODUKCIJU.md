@@ -23,6 +23,7 @@ provjera stanja na serveru) važi samo za lokal kojem ga superadmin uključi. Za
 | 9 | `migrations/20261203000000_uredjaj_i_prodaja_konobara.sql` | jedan uređaj po radniku u smjeni, odjava na serveru, rad bez šankera, prodaja po konobaru za gazdu | ne | da (`izdanja/dev/12_…`, 03.12.) | ne |
 | 10 | `migrations/20261203010000_prodaja_konobara_svi_lokali.sql` | prodaja po konobaru i u lokalu sa jednim konobarom | da | ? (`izdanja/dev/13_…`) | ne |
 | 11 | `migrations/20261203020000_statistika_konobara.sql` | statistika svakog konobara za gazdu (Radnici) | da | da (`izdanja/dev/14_…`, 03.12.) | ne |
+| 12 | `migrations/20261204000000_nacin_rada.sql` | način rada lokala (obračun / kasa), bira se pri otvaranju kafića | da | da (`izdanja/dev/15_…`, 04.12.) | ne |
 
 „Može ponovo: ne” znači da drugo pokretanje javlja grešku (npr. kolona već postoji). Zato prvo
 pokrenite provjeru ispod.
@@ -63,7 +64,11 @@ union all select '10 prodaja_konobara_svi_lokali',
   case when exists (select 1 from pg_proc where proname = 'admin_shift_workers'
     and prosrc like '%from public.orders o%') then 'da' else 'ne' end
 union all select '11 statistika_konobara',
-  case when exists (select 1 from pg_proc where proname = 'admin_worker_stats') then 'da' else 'ne' end;
+  case when exists (select 1 from pg_proc where proname = 'admin_worker_stats') then 'da' else 'ne' end
+union all select '12 nacin_rada',
+  case when exists (select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'venues' and column_name = 'work_mode')
+  then 'da' else 'ne' end;
 ```
 
 Migracije 2 i 4 nemaju svoju provjeru jer se smiju pokrenuti ponovo: pokreću se uvijek zajedno
@@ -79,8 +84,10 @@ sa 1, odnosno sa 3.
 6. Tek onda nova verzija aplikacije za lokale koji je trebaju.
 7. Lokalu kojem treba više konobara: panel superadmina → ⋮ → „Više konobara u smjeni”, pa gazda
    u Radnicima označi šefove smjene. Miru to ne uključivati.
+8. Način rada: svi postojeći lokali ostaju „Obračun” (kao do sada). Lokal koji radi kao kasa:
+   panel superadmina → ⋮ → „Način rada”, ili izbor pri otvaranju novog kafića. Miru ne mijenjati.
 
-Zbirni fajl sa svim migracijama 3–11 redom: `izdanja/produkcija_kasa.sql` (pravi se skriptom
+Zbirni fajl sa svim migracijama 3–12 redom: `izdanja/produkcija_kasa.sql` (pravi se skriptom
 ispod; `izdanja/` se ne šalje na GitHub).
 
 ```powershell

@@ -36,6 +36,8 @@ void main() {
       phoneDb = await openTestDb(isolate: false);
       phone = Repository(phoneDb);
       backend = FakeBackend(server, serverDb, orders: orders);
+      // Narudžbe skidaju sa stanja samo u načinu rada kasa.
+      backend.kasa.salesFromOrders = true;
       sync = WaiterSync(phone, backend, autoSync: false);
       await sync.init();
       await sync.setVenueCode(testVenueCode);

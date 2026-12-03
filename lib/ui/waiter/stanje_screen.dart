@@ -14,9 +14,12 @@ import 'predaja_screen.dart';
 import 'scope.dart';
 import 'ulaz_screen.dart';
 
-/// Prodano u smjeni, po artiklu; ostatak se računa sam. Uz narudžbe je prodano već
-/// popunjeno iz narudžbi od početka smjene, a artikal bez narudžbi ostaje na istom
-/// stanju; konobar pregleda, po potrebi ispravi, pa slijedi predaja i zaključenje.
+/// Stanje na kraju smjene, po načinu rada lokala:
+///  * obračun: konobar prebroji koliko je ostalo na šanku (kafa i točeno: prodane
+///    porcije), kao u staroj verziji;
+///  * kasa: prodano je već popunjeno iz narudžbi od početka smjene; konobar
+///    pregleda i po potrebi ispravi.
+/// Zatim slijede predaja i zaključenje.
 /// Zatvara se sa `true` ako je smjena zaključena.
 class StanjeScreen extends StatefulWidget {
   const StanjeScreen({super.key, required this.shiftId});
@@ -30,8 +33,10 @@ class StanjeScreen extends StatefulWidget {
 class _StanjeScreenState extends State<StanjeScreen> {
   bool _onlyMissing = false;
 
-  /// Uz narudžbe se prodano puni iz narudžbi; na računaru (bez narudžbi) se kuca ručno.
-  late final bool _fromOrders = WaiterOptions.ordersOf(context);
+  /// Kasa: prodano se puni iz narudžbi. Obračun, i računar bez narudžbi: roba se
+  /// broji. Null dok se način rada ne pročita.
+  bool? _kasa;
+  bool get _fromOrders => _kasa ?? false;
 
   /// Učitavanje narudžbi je u toku.
   bool _loadingOrders = false;
@@ -42,8 +47,18 @@ class _StanjeScreenState extends State<StanjeScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_fromOrders && !_started) {
+    if (!_started) {
       _started = true;
+      _start();
+    }
+  }
+
+  Future<void> _start() async {
+    final orders = WaiterOptions.ordersOf(context);
+    final kasa = orders && await SyncScope.of(context).salesFromOrders();
+    if (!mounted) return;
+    setState(() => _kasa = kasa);
+    if (kasa) {
       _loadOrders();
       // Narudžbe sa drugih uređaja stižu i dok je STANJE otvoreno.
       _timer = Timer.periodic(
@@ -95,6 +110,27 @@ class _StanjeScreenState extends State<StanjeScreen> {
     ({int ordered, bool manual})? ordered,
   ) async {
     final counter = line.kind == ItemKind.counter;
+    // Obračun: komadi se broje (koliko je ostalo), kafa i točeno u porcijama.
+    if (!_fromOrders && !counter) {
+      final result = await showQtyPad(
+        context,
+        mode: 'Ostalo na šanku',
+        itemName: line.name,
+        color: ModeColors.stanje,
+        hint: line.received == 0
+            ? 'Bilo na šanku ${line.total}'
+            : 'Bilo na šanku ${line.total} (${line.opening} + ulaz ${line.received})',
+        initial: line.closing,
+      );
+      if (result == null || !mounted) return;
+      await guard(
+        context,
+        () => RepoScope.of(
+          context,
+        ).setClosingQty(widget.shiftId, line.itemId, result.value),
+      );
+      return;
+    }
     final stock = counter
         ? '${fmtKm(line.price)} po porciji · na zalihi ${fmtQty(line.total, line.unit)} '
               '(${fmtPortion(line.portion, line.unit)} po porciji)'
@@ -152,6 +188,9 @@ class _StanjeScreenState extends State<StanjeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_kasa == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     return Loader<
       (
         Obracun,
@@ -185,7 +224,7 @@ class _StanjeScreenState extends State<StanjeScreen> {
           title: 'Stanje',
           subtitle: _fromOrders
               ? 'Prodano iz narudžbi; provjerite i potvrdite'
-              : 'Koliko je prodano u smjeni',
+              : 'Koliko je ostalo na kraju smjene',
           icon: Icons.fact_check_outlined,
           color: ModeColors.stanje,
           bottom: ModeButton(
@@ -282,8 +321,12 @@ class _StanjeScreenState extends State<StanjeScreen> {
                           name: l.name,
                           image: images[l.itemId],
                           color: ModeColors.stanje,
-                          value: l.consumed?.toString(),
-                          note: ordered[l.itemId]?.manual ?? false
+                          value: _fromOrders || l.kind == ItemKind.counter
+                              ? l.consumed?.toString()
+                              : l.closing?.toString(),
+                          note:
+                              _fromOrders &&
+                                  (ordered[l.itemId]?.manual ?? false)
                               ? 'ispravljeno'
                               : l.kind == ItemKind.counter
                               ? 'prodane porcije'

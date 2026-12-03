@@ -43,6 +43,7 @@ void main() {
     orders = [];
     chief = FakeBackend(server, serverDb, orders: orders);
     chief.kasa.mode = kasa;
+    chief.kasa.salesFromOrders = kasa;
     await chief.login(testVenueCode, '1111');
     await chief.startShift(const Uuid().v4());
     phoneDb = await openTestDb(isolate: false);
@@ -159,7 +160,10 @@ void main() {
       await tap(tester, 'Poslužio sam · Gotovo');
       await settle(tester);
       expect(orders.single.isDone, isTrue);
-      expect(find.text('Nema narudžbi koje čekaju posluživanje.'), findsOneWidget);
+      expect(
+        find.text('Nema narudžbi koje čekaju posluživanje.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('konobar iz sljedeće smjene čeka da šef zaključi', (
@@ -347,11 +351,17 @@ void main() {
     test('van smjene i bez kasa načina prijava na više uređaja radi', () async {
       final bakir = FakeBackend(server, serverDb, orders: orders);
       await bakir.login(testVenueCode, '2222');
-      await FakeBackend(server, serverDb, orders: orders)
-          .login(testVenueCode, '2222');
+      await FakeBackend(
+        server,
+        serverDb,
+        orders: orders,
+      ).login(testVenueCode, '2222');
       chief.kasa.mode = false;
-      await FakeBackend(server, serverDb, orders: orders)
-          .login(testVenueCode, '1111');
+      await FakeBackend(
+        server,
+        serverDb,
+        orders: orders,
+      ).login(testVenueCode, '1111');
     });
 
     test('odjava sa telefona briše prijavu na serveru', () async {
@@ -360,12 +370,15 @@ void main() {
       expect(backend.kasa.sessions[backend.deviceId], dino.id);
       await sync.logout();
       expect(backend.kasa.sessions.containsKey(backend.deviceId), isFalse);
-      await FakeBackend(server, serverDb, orders: orders)
-          .login(testVenueCode, '3333');
+      await FakeBackend(
+        server,
+        serverDb,
+        orders: orders,
+      ).login(testVenueCode, '3333');
     });
 
-    test('bez kasa načina server ne provjerava stanje', () async {
-      chief.kasa.mode = false;
+    test('u načinu rada obračun server ne provjerava stanje', () async {
+      chief.kasa.salesFromOrders = false;
       expect(await chief.fetchStock(), isEmpty);
       await order(chief, {'KOLA': 999});
       expect(orders, hasLength(1));

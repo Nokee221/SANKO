@@ -35,7 +35,10 @@ void main() {
     sync = WaiterSync(phone, backend, autoSync: false);
     await sync.init();
     await sync.setVenueCode(testVenueCode);
+    // Lokal radi u načinu kasa; telefon to sazna od servera.
+    backend.kasa.salesFromOrders = true;
     final amra = await sync.login('1111');
+    await sync.venueShift(amra);
     shift = await sync.startShift(amra);
   });
 
@@ -151,7 +154,11 @@ void main() {
 
   test('naručeno više nego na stanju ostaje za konobara', () async {
     final dus = await line('ĐUS');
+    // Na mreži server ne pušta takvu narudžbu; bez mreže prođe (kao drugi telefon
+    // koji ju je poslao kad se vratio internet).
+    backend.kasa.salesFromOrders = false;
     await order({'ĐUS': dus.opening + 1});
+    backend.kasa.salesFromOrders = true;
     await sync.loadOrdered(shift.id);
     expect((await line('ĐUS')).closing, isNull);
 
@@ -251,4 +258,40 @@ void main() {
       expect((await line('KOLA')).consumed, 0);
     },
   );
+
+  group('način rada obračun', () {
+    setUp(() async {
+      // Gazda (prodavac) je lokal prebacio na obračun; telefon to sazna od servera.
+      backend.kasa.salesFromOrders = false;
+      await sync.venueShift((await phone.workerByPin('1111'))!);
+    });
+
+    test('narudžbe ne skidaju sa stanja; konobar broji na kraju', () async {
+      await order({'KOLA': 3, 'KAFA': 4});
+      expect(await sync.loadOrdered(shift.id), isNull);
+      expect((await line('KOLA')).closing, isNull);
+      expect((await line('KAFA')).consumed, isNull);
+      expect(await phone.orderedForShift(shift.id), isEmpty);
+      expect(
+        await sync.portionsLeft(),
+        isEmpty,
+        reason: 'ništa se ne provjerava',
+      );
+      // Server ne provjerava stanje: i više nego što ima prolazi.
+      await order({'ĐUS': 999});
+      expect(orders, hasLength(2));
+    });
+
+    test('telefon pamti način rada i bez interneta', () async {
+      final again = WaiterSync(phone, backend, autoSync: false);
+      await again.init();
+      expect(await again.salesFromOrders(), isFalse);
+      backend.kasa.salesFromOrders = true;
+      await again.venueShift((await phone.workerByPin('1111'))!);
+      backend.offline = true;
+      final third = WaiterSync(phone, backend, autoSync: false);
+      await third.init();
+      expect(await third.salesFromOrders(), isTrue);
+    });
+  });
 }

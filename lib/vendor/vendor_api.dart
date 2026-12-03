@@ -17,6 +17,26 @@ const expiringSoonDays = 7;
 
 enum SubscriptionStatus { active, expiringSoon, expired }
 
+/// Način rada lokala, bira se pri otvaranju kafića.
+enum WorkMode {
+  /// Stara verzija: narudžbe idu samo na šank, a na kraju smjene se roba prebroji.
+  obracun(
+    'Obračun',
+    'Na kraju smjene se roba prebroji i upiše koliko je ostalo.',
+  ),
+
+  /// Narudžba odmah skida robu sa stanja; na kraju smjene se stanje samo pregleda.
+  kasa(
+    'Kasa',
+    'Narudžba odmah skida robu sa stanja; na kraju se samo pregleda i preda.',
+  );
+
+  const WorkMode(this.label, this.description);
+
+  final String label;
+  final String description;
+}
+
 class VendorVenue {
   const VendorVenue({
     required this.id,
@@ -30,6 +50,7 @@ class VendorVenue {
     required this.lastShiftAt,
     required this.shifts30,
     this.kasaMode = false,
+    this.workMode = WorkMode.obracun,
   });
 
   factory VendorVenue.fromJson(Map<String, dynamic> j) => VendorVenue(
@@ -60,26 +81,30 @@ class VendorVenue {
   final List<String> ownerEmails;
   final int workers;
 
-  /// Više konobara u smjeni (kasa način): šef smjene, provjera stanja na serveru.
+  /// Više konobara u smjeni: šef smjene otvara i zaključuje smjenu.
   final bool kasaMode;
+
+  final WorkMode workMode;
   final DateTime? lastShiftAt;
 
   /// Broj smjena u zadnjih 30 dana; pokazuje koliko se aplikacija stvarno koristi.
   final int shifts30;
 
-  VendorVenue withKasaMode(bool on) => VendorVenue(
-    id: id,
-    orgId: orgId,
-    orgName: orgName,
-    name: name,
-    code: code,
-    paidUntil: paidUntil,
-    ownerEmails: ownerEmails,
-    workers: workers,
-    lastShiftAt: lastShiftAt,
-    shifts30: shifts30,
-    kasaMode: on,
-  );
+  VendorVenue withModes({required bool kasaMode, required WorkMode workMode}) =>
+      VendorVenue(
+        id: id,
+        orgId: orgId,
+        orgName: orgName,
+        name: name,
+        code: code,
+        paidUntil: paidUntil,
+        ownerEmails: ownerEmails,
+        workers: workers,
+        lastShiftAt: lastShiftAt,
+        shifts30: shifts30,
+        kasaMode: kasaMode,
+        workMode: workMode,
+      );
 
   /// Dana do isteka; negativno kad je istekla.
   int daysLeft([DateTime? today]) =>
@@ -162,8 +187,18 @@ abstract class VendorApi extends ChangeNotifier {
   });
   Future<void> setPrice(int price);
 
-  /// Uključuje ili isključuje lokalu više konobara u smjeni (kasa način).
+  /// Uključuje ili isključuje lokalu više konobara u smjeni.
   Future<void> setKasaMode(String venueId, bool on);
+
+  /// Način rada lokala; ne dok lokal ima otvorenu smjenu.
+  Future<void> setWorkMode(String venueId, WorkMode mode);
+
+  /// Način rada za tek otvoren lokal, po kodu koji je vratilo otvaranje.
+  Future<void> setWorkModeByCode(String code, WorkMode mode) async {
+    if (mode == WorkMode.obracun) return; // zadano na serveru
+    final venue = (await overview()).venues.firstWhere((v) => v.code == code);
+    await setWorkMode(venue.id, mode);
+  }
 
   /// Nova privremena lozinka za gazdu koji je zaboravio svoju.
   Future<void> resetOwnerPassword(String email, String password);
@@ -192,13 +227,23 @@ class SupabaseVendorApi extends VendorApi {
     } on PostgrestException {
       // Nije greška za panel; prekidač tada javi da treba pokrenuti skriptu.
     }
+    // Baza bez skripte za način rada: svi lokali rade kao obračun.
+    var modes = const <String, dynamic>{};
+    try {
+      modes = await _client.rpc('vendor_work_modes') as Map<String, dynamic>;
+    } on PostgrestException {
+      // Izbor načina rada tada javi da treba pokrenuti skriptu.
+    }
     return VendorOverview(
       monthlyPrice: r['monthly_price'] as int,
       venues: [
         for (final v in r['venues'] as List)
-          VendorVenue.fromJson(
-            v as Map<String, dynamic>,
-          ).withKasaMode(kasa[v['id']] as bool? ?? false),
+          VendorVenue.fromJson(v as Map<String, dynamic>).withModes(
+            kasaMode: kasa[v['id']] as bool? ?? false,
+            workMode: modes[v['id']] == 'kasa'
+                ? WorkMode.kasa
+                : WorkMode.obracun,
+          ),
       ],
     );
   });
@@ -341,6 +386,17 @@ class SupabaseVendorApi extends VendorApi {
       () => _client.rpc(
         'vendor_set_kasa_mode',
         params: {'p_venue_id': venueId, 'p_on': on},
+      ),
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setWorkMode(String venueId, WorkMode mode) async {
+    await _call(
+      () => _client.rpc(
+        'vendor_set_work_mode',
+        params: {'p_venue_id': venueId, 'p_mode': mode.name},
       ),
     );
     notifyListeners();

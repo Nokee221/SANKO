@@ -209,6 +209,8 @@ class WaiterSync extends ChangeNotifier {
   /// Koliko se čega još može naručiti, po artiklu; prvo se povuku narudžbe sa svih
   /// uređaja. Prazno kad ovaj uređaj ne vodi smjenu: tada se ne provjerava.
   Future<Map<String, int>> portionsLeft() async {
+    // Obračun: narudžbe ne diraju stanje, pa se ni ne provjerava.
+    if (!await salesFromOrders()) return const {};
     final open = await _repo.openShift();
     if (open == null) {
       // Konobar pridružen šefovoj smjeni (kasa način): stanje daje server.
@@ -268,10 +270,20 @@ class WaiterSync extends ChangeNotifier {
         'Nema interneta.',
         () => _backend.fetchVenueShift(),
       );
+      var changed = false;
       if (shift.hasBar != _hasBar) {
         _hasBar = shift.hasBar;
-        notifyListeners();
+        changed = true;
       }
+      if (shift.salesFromOrders != _salesFromOrders) {
+        _salesFromOrders = shift.salesFromOrders;
+        await _repo.setMeta(
+          _workModeKey,
+          shift.salesFromOrders ? 'kasa' : 'obracun',
+        );
+        changed = true;
+      }
+      if (changed) notifyListeners();
       return shift;
     } on NoConnectionException {
       return null;
@@ -282,6 +294,13 @@ class WaiterSync extends ChangeNotifier {
   /// ide nikome: konobar je sam označi kao gotovu u „Moje narudžbe”.
   bool get hasBar => _hasBar;
   bool _hasBar = true;
+
+  /// Način rada lokala kako ga je server zadnji put javio (čuva se i bez mreže):
+  /// true je kasa (prodano iz narudžbi), false obračun (roba se broji na kraju).
+  Future<bool> salesFromOrders() async =>
+      _salesFromOrders ??= await _repo.meta(_workModeKey) == 'kasa';
+  bool? _salesFromOrders;
+  static const _workModeKey = 'work_mode';
 
   /// Odjava sa uređaja. Prvo se pošalje sve sa telefona, pa se prijava briše i na
   /// serveru, da se radnik može prijaviti na drugom uređaju. Bez mreže, ili dok ima
@@ -389,6 +408,8 @@ class WaiterSync extends ChangeNotifier {
   /// prodano, osim gdje je konobar prodano ručno ispravio. Vraća poruku kad nije
   /// uspjelo; tada ostaje prodano sa zadnjeg učitavanja.
   Future<String?> loadOrdered(String shiftId) async {
+    // Obračun: prodano se dobija brojanjem na kraju smjene, ne iz narudžbi.
+    if (!await salesFromOrders()) return null;
     try {
       await _repo.setOrdered(
         shiftId,

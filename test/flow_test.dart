@@ -213,22 +213,15 @@ void main() {
       await tester.pump();
     }
     await tapText('Potvrdi');
-    // I za artikle na komad konobar upisuje koliko je prodao; ostatak se računa sam.
+    // Način rada obračun: za artikle na komad konobar broji koliko je ostalo.
     await tapText('KAPUCINO');
-    expect(
-      find.text('${fmtKm(350)} po komadu · na šanku 40'),
-      findsOneWidget,
-    );
-    for (final d in '30'.split('')) {
+    expect(find.text('Bilo na šanku 40'), findsOneWidget);
+    for (final d in '10'.split('')) {
       await tester.tap(find.text(d).last);
       await tester.pump();
     }
     await tapText('Potvrdi');
-    // Ne može se prodati više nego što je bilo na šanku.
-    await enterQty('ČAJ', '999');
-    expect(find.textContaining('Na šanku je bilo samo'), findsOneWidget);
-    await tapText('U redu');
-    await enterQty('ČAJ', '7');
+    await enterQty('ČAJ', '207');
     expect(
       find.text('Uneseno 3 od 33 · ${fmtKm(404 * 250 + 30 * 350 + 7 * 300)}'),
       findsOneWidget,

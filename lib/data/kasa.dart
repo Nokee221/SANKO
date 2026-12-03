@@ -16,6 +16,7 @@ class VenueShift {
     this.member,
     this.standIn = false,
     this.hasBar = true,
+    this.salesFromOrders = false,
   });
 
   factory VenueShift.fromJson(Map<String, dynamic> j) {
@@ -34,11 +35,20 @@ class VenueShift {
       member: member == null ? null : ShiftMember.fromJson(member),
       standIn: shift?['stand_in'] as bool? ?? false,
       hasBar: j['has_bar'] as bool? ?? true,
+      // Server bez načina rada: kasa način je uključivao i prodano iz narudžbi.
+      salesFromOrders:
+          (j['work_mode'] as String? ??
+              (j['kasa_mode'] == true ? 'kasa' : 'obracun')) ==
+          'kasa',
     );
   }
 
-  /// Lokal radi sa više konobara i provjerom stanja na serveru.
+  /// Lokal radi sa više konobara u smjeni i šefom smjene.
   final bool kasaMode;
+
+  /// Način rada kasa: narudžbe odmah skidaju robu sa stanja i pune prodano. U načinu
+  /// obračun narudžbe idu samo na šank, a na kraju smjene se roba prebroji.
+  final bool salesFromOrders;
 
   /// Prijavljeni konobar može otvoriti ili preuzeti smjenu (gazda ga je označio
   /// kao šefa, ili lokal nema označenih).

@@ -41,6 +41,9 @@ class FakeKasa {
 
   /// Lokal ima šankera.
   bool hasBar = true;
+
+  /// Način rada kasa: narudžbe skidaju sa stanja; zadano obračun, kao na serveru.
+  bool salesFromOrders = false;
 }
 
 /// Server u testovima: druga lokalna baza koja igra ulogu Supabasea.
@@ -107,12 +110,14 @@ class FakeBackend implements WaiterBackend {
         kasaMode: kasa.mode,
         canLead: lead,
         hasBar: kasa.hasBar,
+        salesFromOrders: kasa.salesFromOrders,
       );
     }
     return VenueShift(
       kasaMode: kasa.mode,
       canLead: lead,
       hasBar: kasa.hasBar,
+      salesFromOrders: kasa.salesFromOrders,
       shiftId: open.id,
       seq: open.seq,
       chiefName: open.workerName,
@@ -230,7 +235,7 @@ class FakeBackend implements WaiterBackend {
   Future<Map<String, int>> fetchStock() async {
     _requireNetwork();
     final open = await server.openShift();
-    if (!kasa.mode || open == null) return const {};
+    if (!kasa.salesFromOrders || open == null) return const {};
     return {
       for (final e in (await _left(open)).entries)
         e.key: e.value.portions < 0 ? 0 : e.value.portions,
@@ -563,8 +568,8 @@ class FakeBackend implements WaiterBackend {
       ],
     );
     orders.add(placed);
-    // Kasa način: kao server, narudžba ne smije spustiti stanje ispod nule.
-    final open = kasa.mode ? await server.openShift() : null;
+    // Način rada kasa: kao server, narudžba ne smije spustiti stanje ispod nule.
+    final open = kasa.salesFromOrders ? await server.openShift() : null;
     if (open != null) {
       final left = await _left(open);
       final ids = {for (final l in placed.lines) l.itemId};
