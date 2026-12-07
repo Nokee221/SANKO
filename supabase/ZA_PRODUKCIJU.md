@@ -4,7 +4,7 @@ Sve što je urađeno i isprobano na DEV bazi (`jobfjsfmpjzrakkoptis`), a još ni
 produkcijskoj (`nqbxlcxybkydhiiqnuqf`). Dopunjava se pri svakoj novoj migraciji. Kad nešto ode na
 produkciju, upišite datum u kolonu „Produkcija”.
 
-Na produkciji radi lokal Mire sa starom aplikacijom (b62a315). Sve ispod je pisano tako da ga ne
+Na produkciji radi lokal Mire sa Ademovom kasa aplikacijom (a963945). Sve ispod je pisano tako da ga ne
 mijenja: migracije samo dodaju kolone i funkcije, a novi način rada (više konobara u smjeni,
 provjera stanja na serveru) važi samo za lokal kojem ga superadmin uključi. Zadano je isključen.
 
@@ -80,12 +80,29 @@ sa 1, odnosno sa 3.
 2. Pokrenite provjeru iznad.
 3. Kad je lokal zatvoren, pokrenite redom migracije koje fale, svaku posebno.
 4. Ponovo pokrenite provjeru: svi redovi trebaju biti `da`.
-5. Provjerite da kod Mira sve radi kao i prije: prijava konobara, smjena, obračun kod gazde.
-6. Tek onda nova verzija aplikacije za lokale koji je trebaju.
-7. Lokalu kojem treba više konobara: panel superadmina → ⋮ → „Više konobara u smjeni”, pa gazda
-   u Radnicima označi šefove smjene. Miru to ne uključivati.
-8. Način rada: svi postojeći lokali ostaju „Obračun” (kao do sada). Lokal koji radi kao kasa:
-   panel superadmina → ⋮ → „Način rada”, ili izbor pri otvaranju novog kafića. Miru ne mijenjati.
+5. **Mire: način rada Kasa, bez više konobara.** Mire radi na Ademovoj kasa verziji (a963945),
+   koja prodano već puni iz narudžbi i na telefonu ne pušta narudžbu bez robe. Isti način
+   rada treba i na serveru (server tada provjerava stanje istom računicom). Prvo nađite lokal:
+   ```sql
+   select id, name, code, kasa_mode, work_mode from public.venues order by name;
+   ```
+   pa Miretov `id` upišite ovdje (samo jedan red smije biti promijenjen):
+   ```sql
+   update public.venues set work_mode = 'kasa', kasa_mode = false
+   where id = 'MIRETOV-ID';
+   ```
+   Isto se može i u panelu superadmina nove aplikacije: ⋮ → „Način rada: Kasa”, a „Više
+   konobara u smjeni” ostaje isključeno.
+6. Provjerite da kod Mira sve radi kao i prije: prijava konobara, smjena, narudžbe, STANJE
+   (prodano iz narudžbi), predaja, obračun kod gazde.
+7. Tek onda nova verzija aplikacije za lokale koji je trebaju.
+8. Lokalu kojem treba više konobara: panel superadmina → ⋮ → „Više konobara u smjeni”, pa gazda
+   u Radnicima označi šefove smjene. Miretu to ne uključivati.
+9. Ostali postojeći lokali ostaju „Obračun” (zadano). Novi kafić bira način pri otvaranju.
+
+Isprobano 07.12.2026: Ademova kasa verzija (a963945) na DEV bazi sa svim migracijama 3–12,
+lokal sa načinom rada Kasa i bez više konobara: cijela smjena, narudžbe, stanje, predaja i
+obračun kod gazde rade kao prije.
 
 Zbirni fajl sa svim migracijama 3–12 redom: `izdanja/produkcija_kasa.sql` (pravi se skriptom
 ispod; `izdanja/` se ne šalje na GitHub).
