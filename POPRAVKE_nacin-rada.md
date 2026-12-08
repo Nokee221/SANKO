@@ -1,9 +1,9 @@
 # Popravke po izvještaju testiranja grane `nacin-rada`
 
 **Izvještaj:** `IZVJESTAJ_nacin-rada_2026-12-07.md` (Adem, 07.–08.12.2026., 23 buga)
-**Grana:** `nacin-rada` (ništa nije spojeno u `main`, ništa još nije commitano)
+**Grana:** `nacin-rada` (ništa nije spojeno u `main`; popravke commitane u 3c64b04, nije pushano)
 **Datum popravki:** 08.12.2026.
-**Automatski testovi:** `flutter analyze` bez upozorenja, svih **130** testova prolazi (bilo 117, dodano 13 novih, 3 dopunjena)
+**Automatski testovi:** `flutter analyze` bez upozorenja, svih **136** testova prolazi (bilo 117, dodano 19 novih, 3 dopunjena); provjera svih bugova: `python tool/provjeri_bugove.py`
 
 Redoslijed popravki (po izvještaju): **21 → 3 → 1 → 2** prije produkcije (prvi krug), zatim
 **4–10 i 22** prije uključivanja više konobara (drugi krug), pa **11–20 i 23** (treći krug).
@@ -491,11 +491,36 @@ flutter analyze
 flutter test
 ```
 
-Očekivano: „No issues found!” i „All tests passed!” (130 testova). Samo testovi ovih popravki:
+Očekivano: „No issues found!” i „All tests passed!” (136 testova).
+
+## Kako provjeriti sve bugove odjednom
+
+Svaki automatski test buga počinje sa „Bug N:” (npr. „Bug 4 i 15: …”). Testovi su u
+`test/sync_test.dart`, `test/kasa_test.dart`, `test/orders_test.dart` i
+`test/izvjestaj_test.dart`.
+
+**1. Aplikacija (na računaru, bez baze):**
 
 ```powershell
-flutter test test/sync_test.dart test/kasa_test.dart test/orders_test.dart
+python tool/provjeri_bugove.py
 ```
+
+Skripta pokrene sve testove bugova i ispiše tabelu bugova 1–23: „OK (N testova)”, „NIJE OK”
+(sa nazivom testa koji je pao), „samo SQL test na DEV bazi” ili „ručno”. Na kraju piše
+„SVE U REDU” ili „NIJE SVE U REDU”. Stanje 08.12.: svih 21 automatski pokrivenih bugova OK.
+
+**2. Server (samo DEV baza):** u SQL Editoru DEV baze (`jobfjsfmpjzrakkoptis`) pokrenuti
+cijeli fajl `supabase/testovi/test_ispravke_izvjestaja.sql`. Napravi probni lokal, prođe kroz
+bugove 1, 2, 4, 7, 8, 9, 11 i 14 i rezultat javi **kao grešku** „TEST ZAVRŠEN: SVE OK”, sa po
+jednim redom za svaki bug. Greška je namjerna: poništi sve što je test napravio, pa u bazi ne
+ostaje ništa. Bug 8 treba superadmina na DEV-u (inače „PRESKOČENO”). **Ne pokretati na
+produkciji.**
+
+Stanje 08.12. na DEV bazi: „TEST ZAVRŠEN: SVE OK”, svih 9 provjera OK (bugovi 1 ×2, 2, 4, 7, 8,
+9, 11, 14).
+
+**3. Ručno:** bug 18 (samo tekst u gazdinoj aplikaciji, vidi gore), plus ručni testovi kod
+bugova 1, 20 i 23 ako se želi provjera na pravom uređaju.
 
 Aplikacija na DEV bazi (traka „DEV BAZA”):
 
@@ -540,5 +565,10 @@ flutter run -d windows --dart-define=SANKO_DB=dev
 | `lib/ui/waiter/stanje_screen.dart` | upozorenje kad je upisano više nego što je bilo (23) |
 | `supabase/migrations/20261208020000_ispravke_izvjestaja_3.sql` | nova migracija 15 (bugovi 11, 14) |
 | `test/orders_test.dart`, `test/kasa_test.dart` | 1 novi test i 2 dopunjena |
+| **Provjera svih bugova** | |
+| `test/izvjestaj_test.dart` | 6 novih testova (bugovi 9, 12, 16, 20, 23) |
+| `test/sync_test.dart`, `kasa_test.dart`, `orders_test.dart` | nazivi testova počinju sa „Bug N:” |
+| `tool/provjeri_bugove.py` | pokrene testove bugova i ispiše tabelu 1–23 |
+| `supabase/testovi/test_ispravke_izvjestaja.sql` | test servera za DEV (sve poništi na kraju) |
 
 PDF ovog fajla: `python tool/md_u_pdf.py POPRAVKE_nacin-rada.md` (treba Chrome).

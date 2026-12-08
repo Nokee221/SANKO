@@ -590,46 +590,49 @@ void main() {
   });
 
   // Bug 21 iz izvještaja 07.12.2026.: jedna odbijena smjena je blokirala sve kasnije.
-  test('smjena koju server odbija ne blokira slanje sljedeće smjene', () async {
-    final phone = await newPhone();
-    final amra = await phone.sync.login('1111');
-    final old = await phone.sync.startShift(amra);
-    phone.backend.offline = true;
-    await phone.repo.addExpense(old.id, description: 'Limun', amount: 200);
-    await count(phone, old.id, {'KAFA': 148600, 'KOLA': 60});
-    await phone.repo.closeShift(
-      old.id,
-      handover: const Handover(kitchen: 0, cash: 1000, card: 0),
-    );
-    // Gazda obriše staru smjenu dok je telefon bez mreže; server je više nikad ne prima.
-    await serverDb.delete(
-      'shift_lines',
-      where: 'shift_id = ?',
-      whereArgs: [old.id],
-    );
-    await serverDb.delete('shifts', where: 'id = ?', whereArgs: [old.id]);
+  test(
+    'Bug 21: smjena koju server odbija ne blokira slanje sljedeće smjene',
+    () async {
+      final phone = await newPhone();
+      final amra = await phone.sync.login('1111');
+      final old = await phone.sync.startShift(amra);
+      phone.backend.offline = true;
+      await phone.repo.addExpense(old.id, description: 'Limun', amount: 200);
+      await count(phone, old.id, {'KAFA': 148600, 'KOLA': 60});
+      await phone.repo.closeShift(
+        old.id,
+        handover: const Handover(kitchen: 0, cash: 1000, card: 0),
+      );
+      // Gazda obriše staru smjenu dok je telefon bez mreže; server je više nikad ne prima.
+      await serverDb.delete(
+        'shift_lines',
+        where: 'shift_id = ?',
+        whereArgs: [old.id],
+      );
+      await serverDb.delete('shifts', where: 'id = ?', whereArgs: [old.id]);
 
-    phone.backend.offline = false;
-    final next = await phone.sync.startShift(amra);
-    phone.backend.offline = true;
-    await count(phone, next.id, {'KAFA': 148500, 'KOLA': 50});
-    await phone.repo.closeShift(
-      next.id,
-      handover: const Handover(kitchen: 0, cash: 3500, card: 0),
-    );
+      phone.backend.offline = false;
+      final next = await phone.sync.startShift(amra);
+      phone.backend.offline = true;
+      await count(phone, next.id, {'KAFA': 148500, 'KOLA': 50});
+      await phone.repo.closeShift(
+        next.id,
+        handover: const Handover(kitchen: 0, cash: 3500, card: 0),
+      );
 
-    phone.backend.offline = false;
-    await phone.sync.pushNow();
+      phone.backend.offline = false;
+      await phone.sync.pushNow();
 
-    expect(
-      (await server.shiftById(next.id)).closedAt,
-      isNotNull,
-      reason: 'nova smjena stiže na server',
-    );
-    expect(phone.sync.hasUnsent, isFalse);
-    expect(phone.sync.lastError, isNull);
-    expect(phone.sync.notice, contains('više nema na serveru'));
-  });
+      expect(
+        (await server.shiftById(next.id)).closedAt,
+        isNotNull,
+        reason: 'nova smjena stiže na server',
+      );
+      expect(phone.sync.hasUnsent, isFalse);
+      expect(phone.sync.lastError, isNull);
+      expect(phone.sync.notice, contains('više nema na serveru'));
+    },
+  );
 
   test(
     'smjenu koju konobar zaključi bez mreže, a gazda prije njega, telefon preuzima sa porukom',
