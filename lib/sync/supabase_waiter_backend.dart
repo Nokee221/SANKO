@@ -273,6 +273,36 @@ class SupabaseWaiterBackend implements WaiterBackend {
   ];
 
   @override
+  Future<List<Order>> fetchCancelledSince(DateTime since) async {
+    try {
+      return [
+        for (final o
+            in await _rpc('bar_cancelled', {
+                  'p_since': since.toUtc().toIso8601String(),
+                })
+                as List)
+          Order.fromJson(o as Map<String, dynamic>),
+      ];
+    } on SankoException catch (e) {
+      // Baza još bez migracije 20261208020000: šank ne javlja storno, kao do sada.
+      if (e.code == 'PGRST202') return const [];
+      rethrow;
+    }
+  }
+
+  @override
+  Future<bool> shiftOnThisDevice(String shiftId) async {
+    try {
+      return await _rpc('shift_on_this_device', {'p_shift_id': shiftId})
+          as bool;
+    } on SankoException catch (e) {
+      // Baza još bez migracije 20261208010000: kao do sada, telefon to sazna pri slanju.
+      if (e.code == 'PGRST202') return true;
+      rethrow;
+    }
+  }
+
+  @override
   Future<Map<String, int>> fetchStock() async {
     final rows = await _rpc('waiter_stock') as Map<String, dynamic>;
     return {for (final e in rows.entries) e.key: (e.value as num).toInt()};

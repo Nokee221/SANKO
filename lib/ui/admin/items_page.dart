@@ -794,7 +794,11 @@ class _AddStockDialogState extends State<_AddStockDialog> {
                     .where((r) => r.itemId == _item.id)
                     .firstOrNull;
                 return Text(
-                  row == null ? ' ' : 'Sada na stanju: ${_fmt(row.qty)}',
+                  // Početno stanje smjene: prodano u smjeni u toku nije oduzeto (bug 18).
+                  row == null
+                      ? ' '
+                      : 'Po zadnjem brojanju: ${_fmt(row.qty)} '
+                            '(prodano u smjeni u toku nije oduzeto)',
                   style: const TextStyle(color: SankoColors.muted),
                 );
               },

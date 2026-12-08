@@ -239,6 +239,52 @@ void main() {
       expect(chief.kasa.members[shift.id]!.values.map((m) => m.name), ['Amra']);
     });
 
+    // Bug 6 iz izvještaja 07.12.2026.: šef nije vidio smjenu koju je otvorio drugi.
+    testWidgets('šef vidi smjenu koju je drugi otvorio i preuzima je odmah', (
+      tester,
+    ) async {
+      await pump(tester, kasa: true);
+      chief.kasa.leads.addAll([ids['@Amra']!, ids['@Dino']!]);
+      await tester.runAsync(
+        () => serverDb.update('shifts', {
+          'closed_at': DateTime.now().millisecondsSinceEpoch,
+        }),
+      );
+      await login(tester, '3333');
+      expect(find.text('Započni smjenu'), findsOneWidget);
+
+      // Amra otvori smjenu na svom telefonu; Dino osvježi.
+      await tester.runAsync(() => chief.startShift(const Uuid().v4()));
+      await tester.tap(find.byTooltip('Osvježi'));
+      await settle(tester);
+      expect(find.text('Uđi u smjenu 2'), findsOneWidget);
+      await tap(tester, 'Ja sam šef ove smjene: preuzmi od Amra');
+      await tap(tester, 'Preuzmi');
+      await settle(tester);
+      expect(find.text('Obračun'), findsOneWidget, reason: 'Dino vodi stanje');
+    });
+
+    // Bug 7 iz izvještaja 07.12.2026.: „Završi moju smjenu” greškom.
+    testWidgets('konobar koji je završio greškom vraća se u smjenu', (
+      tester,
+    ) async {
+      await pump(tester, kasa: true);
+      await login(tester, '3333');
+      await tap(tester, 'Uđi u smjenu 1');
+      await settle(tester);
+      await tap(tester, 'Moja smjena');
+      await settle(tester);
+      await tap(tester, 'Završi moju smjenu');
+      await tap(tester, 'Završi');
+      await settle(tester);
+      await login(tester, '3333');
+      expect(find.text('Nova narudžba'), findsNothing);
+      await tap(tester, 'Završio sam greškom: vrati me u smjenu');
+      await tap(tester, 'Vrati me');
+      await settle(tester);
+      expect(find.text('Nova narudžba'), findsOneWidget);
+    });
+
     testWidgets('lokal bez kasa načina radi kao prije: drugi konobar čeka', (
       tester,
     ) async {
@@ -375,6 +421,192 @@ void main() {
         serverDb,
         orders: orders,
       ).login(testVenueCode, '3333');
+    });
+
+    // Bug 1 iz izvještaja 07.12.2026.: narudžba poslije zaključenja se gubila.
+    test('narudžba bez otvorene smjene se ne prima u načinu kasa', () async {
+      await serverDb.update('shifts', {
+        'closed_at': DateTime.now().millisecondsSinceEpoch,
+      });
+      await expectLater(
+        order(chief, {'KOLA': 1}),
+        throwsA(isA<SankoException>().having((e) => e.code, 'kod', 'SK021')),
+      );
+      expect(orders, isEmpty);
+      // Obračun: roba se broji na kraju, narudžba prolazi kao i prije.
+      chief.kasa.salesFromOrders = false;
+      await order(chief, {'KOLA': 1});
+      expect(orders, hasLength(1));
+    });
+
+    // Bug 2 iz izvještaja 07.12.2026.: storno poslužene narudžbe.
+    test('posluženu narudžbu stornira samo šef smjene', () async {
+      final dino = FakeBackend(server, serverDb, orders: orders);
+      await dino.login(testVenueCode, '3333');
+      await dino.joinShift();
+      final served = await order(dino, {'KOLA': 1});
+      await dino.setOrderDone(served.id, done: true);
+      await expectLater(
+        dino.cancelOrder(served.id, 'Gost odustao'),
+        throwsA(
+          isA<SankoException>().having(
+            (e) => e.message,
+            'poruka',
+            contains('već poslužena'),
+          ),
+        ),
+      );
+      // Dok nije gotova, konobar je stornira sam.
+      final fresh = await order(dino, {'KOLA': 1});
+      await dino.cancelOrder(fresh.id, 'Pogrešno ukucano');
+      // Šef smjene stornira i posluženu, i tuđu.
+      final cancelled = await chief.cancelOrder(served.id, 'Gost vratio piće');
+      expect(cancelled.isCancelled, isTrue);
+      expect(
+        cancelled.isDone,
+        isTrue,
+        reason: 'gazda vidi da je bila poslužena',
+      );
+    });
+
+    // Bug 3 iz izvještaja 07.12.2026.: telefon starog šefa nije znao za preuzimanje.
+    test(
+      'telefon kojem je smjena preuzeta pušta je pri slanju unosa',
+      () async {
+        final dino = await sync.login('3333');
+        final open = (await server.openShift())!;
+        await sync.takeOverShift(dino, open.id);
+        expect((await phone.openShift())!.workerId, dino.id);
+
+        // Amra preuzme nazad; Dino to ne zna i unese rashod.
+        await chief.takeOverShift(open.id);
+        await phone.addExpense(open.id, description: 'Limun', amount: 200);
+        await sync.pushNow();
+
+        expect(await phone.openShift(), isNull, reason: 'telefon pušta smjenu');
+        expect(sync.hasUnsent, isFalse);
+        expect(sync.lastError, isNull);
+        expect(sync.notice, contains('preuzeo je drugi šef'));
+        expect((await server.expenses(open.id)), isEmpty);
+      },
+    );
+
+    test(
+      'telefon kojem je smjena preuzeta pušta je pri osvježavanju',
+      () async {
+        final dino = await sync.login('3333');
+        final open = (await server.openShift())!;
+        await sync.takeOverShift(dino, open.id);
+        await chief.takeOverShift(open.id);
+
+        expect(await sync.refresh(), isNull);
+        expect(await phone.openShift(), isNull);
+        expect(sync.notice, contains('preuzeo je drugi šef'));
+      },
+    );
+
+    // Bug 4 iz izvještaja 07.12.2026.: isti radnik nastavi smjenu na drugom uređaju.
+    test(
+      'telefon pušta smjenu koju je isti radnik nastavio na drugom uređaju',
+      () async {
+        chief.kasa.mode = false; // lokal sa jednim konobarom, kao u izvještaju
+        final amra = await sync.login('1111');
+        final shift = await sync.startShift(amra);
+        expect(await sync.refresh(), isNull);
+        expect(
+          await phone.openShift(),
+          isNotNull,
+          reason: 'smjena je još ovdje',
+        );
+
+        // Amra nastavi smjenu na svom drugom uređaju.
+        await chief.startShift(const Uuid().v4());
+        expect(await sync.refresh(), isNull);
+        expect(await phone.openShift(), isNull, reason: 'pušta je prije unosa');
+        expect(sync.notice, contains('drugom uređaju'));
+        expect(sync.notice, contains('${shift.seq} od'));
+
+        // Bug 15: poruka ostaje Amri, drugi radnik na ovom uređaju je ne vidi.
+        await sync.login('3333');
+        await sync.pendingRefresh;
+        expect(sync.notice, isNull);
+      },
+    );
+
+    // Bug 5 iz izvještaja 07.12.2026.: odjava bez ikakvog upozorenja.
+    test('prije odjave telefon javlja šta nije poslano', () async {
+      chief.kasa.mode = false;
+      final amra = await sync.login('1111');
+      final shift = await sync.startShift(amra);
+      expect(await sync.unsentBeforeLogout(), isNull);
+      await phone.addExpense(shift.id, description: 'Limun', amount: 200);
+      backend.offline = true;
+      expect(await sync.unsentBeforeLogout(), contains('Nema veze'));
+      await sync.logout();
+      expect(
+        backend.kasa.sessions[backend.deviceId],
+        amra.id,
+        reason:
+            'bez mreže prijava ostaje, pa se unos pošalje čim se veza vrati',
+      );
+      backend.offline = false;
+      await sync.pushNow();
+      expect(await server.expenses(shift.id), hasLength(1));
+    });
+
+    // Bug 7 iz izvještaja 07.12.2026.: „Završi moju smjenu” greškom.
+    test('konobar se vraća u smjenu koju je završio greškom', () async {
+      final dino = await sync.login('3333');
+      final joined = await sync.joinShift(dino);
+      await sync.memberFinish(dino, joined.shiftId!);
+      expect((await sync.venueShift(dino))!.member!.finished, isTrue);
+      final back = await sync.joinShift(dino);
+      expect(back.member!.finished, isFalse);
+      await sync.placeOrder(
+        dino,
+        NewOrder(id: const Uuid().v4(), quantities: {ids['KOLA']!: 1}),
+      );
+      expect(orders, hasLength(1));
+    });
+
+    // Bug 10 iz izvještaja 07.12.2026.: roba koju gazda doda tokom smjene.
+    test('provjera stanja na telefonu vidi robu koju je gazda dodao', () async {
+      chief.kasa.mode = false;
+      final amra = await sync.login('1111');
+      final shift = await sync.startShift(amra);
+      await sync.venueShift(amra); // način rada kasa
+      final before = (await sync.portionsLeft())[ids['KOLA']]!;
+      // Gazda u Artiklima: Dodaj na stanje, KOLA +10 (mijenja početno stanje smjene).
+      await serverDb.rawUpdate(
+        'UPDATE shift_lines SET opening_qty = opening_qty + 10 '
+        'WHERE shift_id = ? AND item_id = ?',
+        [shift.id, ids['KOLA']],
+      );
+      expect((await sync.portionsLeft())[ids['KOLA']], before + 10);
+    });
+
+    // Bug 22 iz izvještaja 07.12.2026.: predaja ne poredi narudžbe sa prebrojanim.
+    test('obračun: predaja zna koliko je naručeno u smjeni', () async {
+      chief.kasa.mode = false;
+      chief.kasa.salesFromOrders = false;
+      final amra = await sync.login('1111');
+      final shift = await sync.startShift(amra);
+      await sync.venueShift(amra); // način rada obračun
+      expect(
+        await sync.orderedAmount(shift.id),
+        isNull,
+        reason: 'bez narudžbi',
+      );
+      await order(chief, {'KOLA': 3, 'ČAJ': 1});
+      final prices = {for (final i in await server.items()) i.id: i.price};
+      expect(
+        await sync.orderedAmount(shift.id),
+        3 * prices[ids['KOLA']]! + prices[ids['ČAJ']]!,
+      );
+      // Način rada kasa: prodano je baš iz narudžbi, pa nema šta porediti.
+      chief.kasa.salesFromOrders = true;
+      await sync.venueShift(amra);
+      expect(await sync.orderedAmount(shift.id), isNull);
     });
 
     test('u načinu rada obračun server ne provjerava stanje', () async {

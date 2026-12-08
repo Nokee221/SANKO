@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../theme.dart';
 
 /// Cifre sa numeričkog dijela tastature, i kad je Num Lock ugašen.
-final _numpad = {
+final numpadDigits = {
   LogicalKeyboardKey.numpad0: '0',
   LogicalKeyboardKey.numpad1: '1',
   LogicalKeyboardKey.numpad2: '2',
@@ -27,7 +27,12 @@ class NumberPad extends StatelessWidget {
     this.onCorner,
     this.onEnter,
     this.dark = false,
+    this.keyboard = true,
   });
+
+  /// Tastaturu računara čita sama tastatura kad ima fokus; ekran koji tipke hvata
+  /// sam (npr. PIN, bez obzira na fokus) postavlja false.
+  final bool keyboard;
 
   final ValueChanged<String> onDigit;
   final VoidCallback onBackspace;
@@ -81,6 +86,7 @@ class NumberPad extends StatelessWidget {
     );
     Widget digit(String d) => key(Text(d), () => onDigit(d));
 
+    if (!keyboard) return _keys(digit, key);
     // Na računaru se kuca i tastaturom: cifre, Backspace, minus za predznak i Enter.
     return Focus(
       autofocus: true,
@@ -89,7 +95,7 @@ class NumberPad extends StatelessWidget {
         final key = event.logicalKey;
         final char = event.character;
         final digit =
-            _numpad[key] ??
+            numpadDigits[key] ??
             (char != null && RegExp(r'^[0-9]$').hasMatch(char) ? char : null);
         if (digit != null) {
           onDigit(digit);

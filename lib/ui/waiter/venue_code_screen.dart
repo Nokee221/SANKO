@@ -84,6 +84,12 @@ class _VenueCodeScreenState extends State<VenueCodeScreen> {
                         hintStyle: const TextStyle(color: Colors.white24),
                       ),
                       onChanged: (_) => setState(() {}),
+                      // Enter na računaru potvrđuje kod (bug 16).
+                      onSubmitted: (code) {
+                        if (code.trim().length == 6) {
+                          SyncScope.of(context).setVenueCode(code);
+                        }
+                      },
                     ),
                     const SizedBox(height: 20),
                     SizedBox(

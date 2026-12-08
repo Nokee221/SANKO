@@ -54,10 +54,12 @@ class _KasaGateState extends State<KasaGate> {
     super.dispose();
   }
 
+  /// Dok nema otvorene smjene, ekran se sam osvježava i za šefa: smjenu je možda
+  /// otvorio drugi radnik (zamjena) na svom telefonu (bug 6 iz izvještaja 07.12.).
   bool get _waiting {
     final s = _shift;
     if (s == null || !s.kasaMode) return false;
-    if (!s.isOpen) return !s.canLead;
+    if (!s.isOpen) return true;
     return s.member == null && _skipped == s.shiftId;
   }
 
@@ -117,7 +119,7 @@ class _KasaGateState extends State<KasaGate> {
     if (shift == null || !shift.kasaMode) return _classic();
     if (!shift.isOpen) {
       return shift.canLead
-          ? StartShiftView(worker: widget.worker)
+          ? StartShiftView(worker: widget.worker, onRefresh: _load)
           : _message(
               'Nema otvorene smjene',
               'Smjenu otvara šef smjene. Kad je otvori, ovdje se pojavi '
@@ -150,6 +152,10 @@ class _KasaGateState extends State<KasaGate> {
     return MemberHome(worker: widget.worker, shift: shift, onChanged: _load);
   }
 
+  /// Šef smjene preuzima smjenu koju vodi drugi radnik, bez ulaska kao konobar.
+  Future<void> _takeOver(VenueShift shift) =>
+      takeOverShift(context, widget.worker, shift, _load);
+
   /// Lokal bez kasa načina, bez interneta, ili šef čiji telefon ne vodi smjenu.
   Widget _classic() {
     final local = widget.local;
@@ -164,6 +170,7 @@ class _KasaGateState extends State<KasaGate> {
         children: [
           WaiterHeader(
             name: widget.worker.name,
+            onRefresh: _load,
             children: [
               const SizedBox(height: 10),
               Text(
@@ -216,6 +223,7 @@ class _KasaGateState extends State<KasaGate> {
         children: [
           WaiterHeader(
             name: widget.worker.name,
+            onRefresh: _load,
             children: [
               const SizedBox(height: 10),
               Text(
@@ -275,6 +283,18 @@ class _KasaGateState extends State<KasaGate> {
                           ),
                         ),
                       ),
+                      if (shift.canLead) ...[
+                        const SizedBox(height: 12),
+                        TextButton.icon(
+                          onPressed: _busy ? null : () => _takeOver(shift),
+                          icon: const Icon(Icons.swap_horiz),
+                          label: Text(
+                            'Ja sam šef ove smjene: preuzmi od '
+                            '${shift.chiefName}',
+                            style: const TextStyle(fontSize: 16),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -285,6 +305,35 @@ class _KasaGateState extends State<KasaGate> {
       ),
     );
   }
+}
+
+/// Šef smjene preuzima smjenu: od sada je vodi njegov telefon, a dosadašnji šef
+/// ostaje u smjeni kao konobar. Poslije preuzimanja se zove [onChanged].
+Future<void> takeOverShift(
+  BuildContext context,
+  Worker worker,
+  VenueShift shift,
+  VoidCallback onChanged,
+) async {
+  final sync = SyncScope.of(context);
+  final ok = await confirm(
+    context,
+    title: 'Preuzeti šefa smjene?',
+    action: 'Preuzmi',
+    color: ModeColors.stanje,
+    content: Text(
+      'Od sada vi vodite stanje i brojite pare smjene ${shift.seq}, a '
+      '${shift.chiefName} ostaje u smjeni kao konobar.\n\n'
+      'Ako je ${shift.chiefName} upisivao ulaz ili rashod, neka prvo provjeri '
+      'da je sve poslano.',
+    ),
+  );
+  if (!ok || !context.mounted) return;
+  final taken = await guard(
+    context,
+    () => sync.takeOverShift(worker, shift.shiftId!),
+  );
+  if (taken) onChanged();
 }
 
 /// Početni ekran konobara u šefovoj smjeni: narudžba i moja smjena; konobar kojeg
@@ -303,26 +352,35 @@ class MemberHome extends StatelessWidget {
   /// Poslije završetka ili preuzimanja se stanje smjene ponovo učitava.
   final VoidCallback onChanged;
 
-  Future<void> _takeOver(BuildContext context) async {
+  /// Konobar koji je svoju smjenu završio greškom vraća se u nju (bug 7).
+  Future<void> _rejoin(BuildContext context) async {
     final sync = SyncScope.of(context);
     final ok = await confirm(
       context,
-      title: 'Preuzeti šefa smjene?',
-      action: 'Preuzmi',
-      color: ModeColors.stanje,
-      content: Text(
-        'Od sada vi vodite stanje i brojite pare smjene ${shift.seq}, a '
-        '${shift.chiefName} ostaje u smjeni kao konobar.\n\n'
-        'Ako je ${shift.chiefName} upisivao ulaz ili rashod, neka prvo provjeri '
-        'da je sve poslano.',
+      title: 'Vratiti se u smjenu ${shift.seq}?',
+      action: 'Vrati me',
+      color: ModeColors.narudzba,
+      content: const Text(
+        'Ponovo kucate narudžbe u ovoj smjeni, a na kraju opet kliknete '
+        '„Završi moju smjenu”.',
       ),
     );
     if (!ok || !context.mounted) return;
-    final taken = await guard(
-      context,
-      () => sync.takeOverShift(worker, shift.shiftId!),
-    );
-    if (taken) onChanged();
+    String? error;
+    try {
+      final now = await sync.joinShift(worker);
+      // Server bez migracije 20261208010000 ne vraća završenog konobara.
+      if (now.member?.finished ?? false) {
+        error =
+            'Server još ne dozvoljava povratak u smjenu. Javite gazdi da vas '
+            'šef smjene ili gazda vrati.';
+      }
+    } on SankoException catch (e) {
+      error = e.message;
+    }
+    if (!context.mounted) return;
+    if (error != null) await showError(context, error);
+    onChanged();
   }
 
   @override
@@ -362,7 +420,10 @@ class MemberHome extends StatelessWidget {
                         onTap: () => Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => NarudzbaScreen(worker: worker),
+                            builder: (_) => NarudzbaScreen(
+                              worker: worker,
+                              shiftId: shift.shiftId,
+                            ),
                           ),
                         ),
                       ),
@@ -375,7 +436,10 @@ class MemberHome extends StatelessWidget {
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => MojeNarudzbeScreen(worker: worker),
+                        builder: (_) => MojeNarudzbeScreen(
+                          worker: worker,
+                          shiftId: shift.shiftId,
+                        ),
                       ),
                     ),
                   ),
@@ -398,9 +462,19 @@ class MemberHome extends StatelessWidget {
                     },
                   ),
                 ],
-                footer: shift.canLead && !finished
+                footer: finished
                     ? TextButton.icon(
-                        onPressed: () => _takeOver(context),
+                        onPressed: () => _rejoin(context),
+                        icon: const Icon(Icons.undo),
+                        label: const Text(
+                          'Završio sam greškom: vrati me u smjenu',
+                          style: TextStyle(fontSize: 16),
+                        ),
+                      )
+                    : shift.canLead
+                    ? TextButton.icon(
+                        onPressed: () =>
+                            takeOverShift(context, worker, shift, onChanged),
                         icon: const Icon(Icons.swap_horiz),
                         label: const Text(
                           'Ja sam šef ove smjene: preuzmi',
@@ -542,7 +616,9 @@ class _MojaSmjenaScreenState extends State<MojaSmjenaScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: _finished
                         ? const Text(
-                            'Smjenu ste završili. Pare predajete šefu smjene.',
+                            'Smjenu ste završili. Pare predajete šefu smjene. '
+                            'Ako ste završili greškom, na početnom ekranu '
+                            'kliknite „vrati me u smjenu”.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 17,

@@ -49,6 +49,14 @@ class _SankScreenState extends State<SankScreen> {
   /// Povučene narudžbe dok server ne potvrdi; ne vraćaju se na listu pri osvježavanju.
   final Set<String> _completing = {};
 
+  /// Narudžbe koje je ovaj šank označio kao gotove; njihov nestanak nije storno.
+  final Set<String> _doneHere = {};
+
+  /// Početak otvorene smjene lokala: šank pokazuje samo njene narudžbe, ne
+  /// nezavršene iz ranijih smjena (bug 13 iz izvještaja 07.12.). Null bez smjene.
+  DateTime? _shiftStart;
+  DateTime? _shiftCheckedAt;
+
   /// Zadnja pristigla narudžba, za obavještenje na vrhu ekrana; null kad je skriveno.
   Order? _arrived;
   bool _showArrived = false;
@@ -72,10 +80,27 @@ class _SankScreenState extends State<SankScreen> {
     if (_loading || !mounted) return;
     _loading = true;
     try {
-      final orders = await SyncScope.of(
-        context,
-      ).orders(widget.worker, mine: false);
+      final sync = SyncScope.of(context);
+      // Smjena lokala se provjerava povremeno, ne pri svakom osvježavanju.
+      final now = DateTime.now();
+      if (_shiftCheckedAt == null ||
+          now.difference(_shiftCheckedAt!) > const Duration(seconds: 30)) {
+        final shift = await sync.venueShift(widget.worker);
+        if (shift != null) {
+          _shiftStart = shift.isOpen ? shift.openedAt : null;
+          _shiftCheckedAt = now;
+        }
+      }
+      final all = await sync.orders(widget.worker, mine: false);
       if (!mounted) return;
+      _checkCancelled(all);
+      final start = _shiftStart;
+      final orders = start == null
+          ? all
+          : [
+              for (final o in all)
+                if (!o.createdAt.isBefore(start)) o,
+            ];
       final fresh = orders.where((o) => !_seen.contains(o.id)).toList();
       if (_orders != null && fresh.isNotEmpty) {
         unawaited(HapticFeedback.heavyImpact());
@@ -95,6 +120,57 @@ class _SankScreenState extends State<SankScreen> {
   }
 
   int _arrivedMore = 0;
+
+  /// Narudžba je nestala sa šanka, a ovaj šank je nije završio: pita server je li
+  /// stornirana i javlja šankeru sa razlogom (bug 11 iz izvještaja 07.12.).
+  void _checkCancelled(List<Order> now) {
+    final ids = {for (final o in now) o.id};
+    final gone = [
+      for (final o in _orders ?? const <Order>[])
+        if (!ids.contains(o.id) && !_doneHere.contains(o.id)) o,
+    ];
+    if (gone.isNotEmpty) unawaited(_announceCancelled(gone));
+  }
+
+  Future<void> _announceCancelled(List<Order> gone) async {
+    final sync = SyncScope.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final since = gone
+        .map((o) => o.createdAt)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    final List<Order> cancelled;
+    try {
+      cancelled = await sync.cancelledSince(widget.worker, since);
+    } on SankoException {
+      return;
+    }
+    final goneIds = {for (final o in gone) o.id};
+    final hit = [
+      for (final o in cancelled)
+        if (goneIds.contains(o.id)) o,
+    ];
+    if (hit.isEmpty || !mounted) return;
+    unawaited(HapticFeedback.heavyImpact());
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 10),
+          backgroundColor: Theme.of(context).colorScheme.error,
+          content: Text(
+            [
+              for (final o in hit)
+                'Narudžba ${o.number}'
+                    '${o.tableName == null ? '' : ' (${o.tableName})'} '
+                    'stornirana'
+                    '${o.cancelReason == null ? '' : ': ${o.cancelReason}'}',
+            ].join('\n'),
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
+        ),
+      );
+  }
 
   /// Obavještenje sklizne odozgo i samo se skloni nakon nekoliko sekundi.
   void _announce(Order order, {int more = 0}) {
@@ -122,7 +198,10 @@ class _SankScreenState extends State<SankScreen> {
   Future<void> _complete(Order order) async {
     final sync = SyncScope.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    setState(() => _completing.add(order.id));
+    setState(() {
+      _completing.add(order.id);
+      _doneHere.add(order.id);
+    });
     try {
       await sync.setOrderDone(widget.worker, order.id, done: true);
       messenger
@@ -281,7 +360,7 @@ class _SankScreenState extends State<SankScreen> {
                       const Padding(
                         padding: EdgeInsets.only(top: 8),
                         child: Text(
-                          'Tap otvara narudžbu, povlačenje udesno je završava.',
+                          'Tap otvara narudžbu; „Gotovo” ili povlačenje udesno je završava.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: WaiterColors.muted),
                         ),
@@ -646,6 +725,20 @@ class _OrderCard extends StatelessWidget {
                           ),
                         ),
                       ),
+                    // Mišem se kartica teško povlači: i dugme (bug 16).
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ModeColors.ulaz,
+                          minimumSize: const Size(0, 44),
+                        ),
+                        onPressed: onDone,
+                        icon: const Icon(Icons.check_circle, size: 20),
+                        label: const Text('Gotovo'),
+                      ),
+                    ),
                   ],
                 ],
               ),

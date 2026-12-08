@@ -12,7 +12,7 @@ Future<T> supabaseCall<T>(Future<T> Function() call) async {
   } on PostgrestException catch (e) {
     final conflict = ShiftConflict.fromCode(e.code);
     if (conflict != null) throw ShiftConflictException(conflict, e.message);
-    throw SankoException(e.message);
+    throw SankoException(e.message, code: e.code);
   } on AuthRetryableFetchException {
     throw const OfflineException();
   } on AuthException catch (e) {

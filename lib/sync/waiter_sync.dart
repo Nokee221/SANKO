@@ -14,6 +14,10 @@ const _venueCodeKey = 'venue_code';
 const _venueNameKey = 'venue_name';
 const _sessionWorkerKey = 'session_worker_id';
 const _noticeKey = 'notice';
+const _noticeWorkerKey = 'notice_worker';
+
+/// Server ne prima narudžbu jer lokal (način rada kasa) nema otvorene smjene.
+const orderWithoutShiftCode = 'SK021';
 
 /// Veza telefona sa serverom: prijava, početak smjene i slanje unosa.
 /// Unos tokom smjene ide u lokalnu bazu; odavde se šalje čim ima mreže.
@@ -106,6 +110,10 @@ class WaiterSync extends ChangeNotifier {
       pin: pin,
       role: result.role,
     );
+    if (_notice != null &&
+        await _repo.meta(_noticeWorkerKey) != result.workerId) {
+      await _setNotice(null);
+    }
     _sessionWorkerId = result.workerId;
     _venueName = result.venueName;
     await _repo.setMeta(_sessionWorkerKey, _sessionWorkerId);
@@ -134,6 +142,11 @@ class WaiterSync extends ChangeNotifier {
   Future<void> _setNotice(String? text) async {
     _notice = text;
     await _repo.setMeta(_noticeKey, text);
+    // Poruka pripada radniku za kojeg je nastala; drugi je ne vidi (bug 15).
+    await _repo.setMeta(
+      _noticeWorkerKey,
+      text == null ? null : _sessionWorkerId,
+    );
     notifyListeners();
   }
 
@@ -196,11 +209,19 @@ class WaiterSync extends ChangeNotifier {
       });
 
   Future<Order> placeOrder(Worker worker, NewOrder order) async {
-    final placed = await _online(
-      worker,
-      'Nema veze sa serverom. Narudžba možda nije stigla na šank; pošaljite je ponovo.',
-      () => _backend.placeOrder(order),
-    );
+    final Order placed;
+    try {
+      placed = await _online(
+        worker,
+        'Nema veze sa serverom. Narudžba možda nije stigla na šank; pošaljite je ponovo.',
+        () => _backend.placeOrder(order),
+      );
+    } on SankoException catch (e) {
+      // Način rada kasa, smjena je zaključena (gazda ili šef): telefon preuzima
+      // zaključenu smjenu, pa početni ekran nudi novu (bug 1 iz izvještaja 07.12.).
+      if (e.code == orderWithoutShiftCode) unawaited(refresh());
+      rethrow;
+    }
     // Prodano u STANJU se odmah računa i sa ove narudžbe, bez čekanja da se STANJE otvori.
     unawaited(_loadOrderedForOpenShift());
     return placed;
@@ -222,8 +243,22 @@ class WaiterSync extends ChangeNotifier {
         return const {};
       }
     }
+    // Gazda je možda usred smjene dodao robu na stanje (bug 10 iz izvještaja 07.12.).
+    await _importOpenShift(open.id);
     await loadOrdered(open.id);
     return _repo.portionsLeft(open.id);
+  }
+
+  /// Preuzima otvorenu smjenu sa servera (početna stanja, nove artikle); bez mreže ili
+  /// kad server odbije ostaje ono što telefon već ima.
+  Future<void> _importOpenShift(String shiftId) async {
+    try {
+      await _repo.importShift(await _backend.fetchShift(shiftId));
+    } on OfflineException {
+      // Ostaje lokalno stanje; server ionako provjerava narudžbu.
+    } on SankoException catch (e) {
+      debugPrint('Smjena nije osvježena: ${e.message}');
+    }
   }
 
   Future<void> _loadOrderedForOpenShift() async {
@@ -240,6 +275,13 @@ class WaiterSync extends ChangeNotifier {
     worker,
     'Nema interneta. Narudžbe se ne mogu učitati.',
     () => _backend.fetchOrders(mine: mine),
+  );
+
+  /// Šank: narudžbe stornirane poslije [since], da šanker zna da ih ne sprema.
+  Future<List<Order>> cancelledSince(Worker worker, DateTime since) => _online(
+    worker,
+    'Nema interneta.',
+    () => _backend.fetchCancelledSince(since),
   );
 
   Future<void> setOrderDone(
@@ -302,15 +344,31 @@ class WaiterSync extends ChangeNotifier {
   bool? _salesFromOrders;
   static const _workModeKey = 'work_mode';
 
+  /// Šalje sve sa telefona i javi šta i dalje nije poslano, da konobar zna prije
+  /// odjave; null kad je sve poslano.
+  Future<String?> unsentBeforeLogout() async {
+    if (_sessionWorkerId == null) return null;
+    await pushNow();
+    if (!await _repo.hasUnsent()) return null;
+    final error = _lastError;
+    if (error == null) {
+      return 'Nema veze sa serverom, pa unosi sa ovog telefona još nisu poslani. '
+          'Ostaju na telefonu i šalju se sami čim se veza vrati.';
+    }
+    return 'Server nije primio sve unose:\n$error\n\nAko se odjavite, ostaju na ovom '
+        'telefonu i šalju se kad se ponovo prijavite ovdje. Javite gazdi.';
+  }
+
   /// Odjava sa uređaja. Prvo se pošalje sve sa telefona, pa se prijava briše i na
-  /// serveru, da se radnik može prijaviti na drugom uređaju. Bez mreže, ili dok ima
-  /// neposlanog, prijava na serveru ostaje; tada je briše sljedeća prijava na ovom
-  /// uređaju ili gazda u Radnicima.
+  /// serveru, da se radnik može prijaviti na drugom uređaju. Bez mreže prijava na
+  /// serveru ostaje (neposlano se tada šalje samo čim se veza vrati); briše je
+  /// sljedeća prijava na ovom uređaju ili gazda u Radnicima. Unosi koje server ne
+  /// prima ne drže prijavu (bug 5 iz izvještaja 07.12.): ostaju na telefonu i šalju
+  /// se kad se isti radnik ponovo prijavi ovdje.
   Future<void> logout() async {
     _pendingLogin = null;
     if (_sessionWorkerId == null) return;
     await pushNow();
-    if (await _repo.hasUnsent()) return;
     try {
       await _backend.logout();
     } on OfflineException {
@@ -431,6 +489,31 @@ class WaiterSync extends ChangeNotifier {
     }
   }
 
+  /// Način rada obračun: koliko je u smjeni naručeno (sa svih telefona), u feninzima
+  /// po cijenama smjene, da se na predaji uporedi sa prebrojanim (bug 22 iz izvještaja
+  /// 07.12.). Null u načinu kasa (tamo je prodano baš iz narudžbi), bez narudžbi,
+  /// bez mreže ili kad server to ne zna.
+  Future<int?> orderedAmount(String shiftId) async {
+    if (await salesFromOrders()) return null;
+    final Map<String, int> ordered;
+    try {
+      ordered = await _backend.fetchShiftOrdered(shiftId);
+    } on OfflineException {
+      return null;
+    } on SankoException {
+      return null;
+    }
+    if (ordered.isEmpty) return null;
+    final prices = {
+      for (final l in (await _repo.obracunForShift(shiftId)).lines)
+        l.itemId: l.price,
+    };
+    return ordered.entries.fold<int>(
+      0,
+      (sum, e) => sum + e.value * (prices[e.key] ?? 0),
+    );
+  }
+
   /// Preuzima slike artikala koje telefon još nema. Sa [refresh] ponovo preuzima
   /// sve, jer prodavac može zamijeniti sliku pod istim nazivom (npr. probnu pravom).
   Future<void> _syncImages({bool refresh = false}) async {
@@ -474,7 +557,20 @@ class WaiterSync extends ChangeNotifier {
       final open = await _repo.openShift();
       if (open == null) return null;
       if (open.workerId != workerId) return await _releaseForeign(open);
-      await _repo.importShift(await _backend.fetchShift(open.id));
+      try {
+        await _repo.importShift(await _backend.fetchShift(open.id));
+      } on SankoException catch (e) {
+        // Smjenu je u međuvremenu preuzeo drugi šef: telefon je pušta odmah, a ne
+        // tek kad pokuša poslati unos.
+        if (e.notYours && await _releaseRejected(open.id)) return null;
+        rethrow;
+      }
+      // Isti radnik je smjenu nastavio na drugom uređaju: ovaj je pušta prije nego što
+      // se ovdje unese nešto što bi se izgubilo (bug 4 iz izvještaja 07.12.).
+      if (!await _backend.shiftOnThisDevice(open.id)) {
+        await _releaseMoved(open.id);
+        return null;
+      }
       await _syncImages(refresh: images);
       return null;
     } on OfflineException {
@@ -520,8 +616,7 @@ class WaiterSync extends ChangeNotifier {
     RemoteShift shift,
     ShiftConflictException e,
   ) async {
-    final [y, m, d] = shift.businessDate.split('-');
-    final label = '${shift.seq} od $d.$m.$y.';
+    final label = _label(shift.seq, shift.businessDate);
     switch (e.conflict) {
       case ShiftConflict.closedByAdmin:
         await _repo.importShift(
@@ -550,6 +645,82 @@ class WaiterSync extends ChangeNotifier {
     }
   }
 
+  /// Šalje jednu smjenu. Greška servera nosi broj i datum smjene, da radnik zna
+  /// na koju se odnosi.
+  Future<void> _pushOne(String shiftId, int revision) async {
+    final shift = await _repo.exportShift(shiftId);
+    try {
+      await _backend.pushShift(shift.toPayload());
+    } on ShiftConflictException catch (e) {
+      await _resolveConflict(shift, e);
+      return;
+    } on SankoException catch (e) {
+      if (e.notYours && await _releaseRejected(shiftId)) return;
+      throw SankoException(
+        'Smjena ${_label(shift.seq, shift.businessDate)} nije primljena: '
+        '${e.message}',
+        code: e.code,
+      );
+    }
+    await _repo.markClean(shiftId, revision);
+    // Gazda je možda usred smjene dodao artikal; preuzmi stavke koje nedostaju.
+    if (shift.closedAt == null) {
+      await _repo.importShift(await _backend.fetchShift(shiftId));
+    }
+  }
+
+  /// "3 od 07.12.2026." iz rednog broja i dana smjene (yyyy-mm-dd).
+  static String _label(int seq, String businessDate) {
+    final [y, m, d] = businessDate.substring(0, 10).split('-');
+    return '$seq od $d.$m.$y.';
+  }
+
+  /// Server kaže da smjena "ne postoji ili nije vaša". Ako je smjene stvarno nestalo
+  /// (gazda ju je obrisao) ili ju je preuzeo drugi šef (kasa način), server je više
+  /// nikad neće primiti od ovog radnika: telefon je pušta i ostavlja poruku, da ne
+  /// blokira slanje ostalih smjena i odjavu. Vraća false kad smjena ipak jeste
+  /// radnikova (greška je bila nešto drugo, npr. istekla prijava); tada ostaje.
+  Future<bool> _releaseRejected(String shiftId) async {
+    final local = await _repo.shiftById(shiftId);
+    final label = _label(local.seq, local.businessDate.toIso8601String());
+    // Obje provjere traže važeću prijavu; bez nje greška ide dalje i ništa se ne briše.
+    final String text;
+    if (!await _backend.shiftExists(shiftId)) {
+      text =
+          'Smjene $label više nema na serveru (gazda ju je obrisao). Unosi sa '
+          'ovog telefona za tu smjenu nisu uračunati.';
+    } else {
+      try {
+        await _backend.fetchShift(shiftId);
+        return false;
+      } on SankoException catch (e) {
+        if (!e.notYours) rethrow;
+      }
+      text =
+          'Smjenu $label preuzeo je drugi šef. Ako je još otvorena, vi ste u njoj '
+          'kao konobar. Ulaz i rashod koje ste unijeli poslije preuzimanja nisu '
+          'uračunati; javite šefu smjene.';
+    }
+    await _repo.dropShift(shiftId);
+    _hasUnsent = await _repo.hasUnsent();
+    await _setNotice(text);
+    return true;
+  }
+
+  /// Smjenu ovog telefona isti radnik vodi na drugom uređaju: telefon je pušta.
+  Future<void> _releaseMoved(String shiftId) async {
+    final local = await _repo.shiftById(shiftId);
+    final label = _label(local.seq, local.businessDate.toIso8601String());
+    final unsent = await _repo.shiftHasUnsent(shiftId);
+    await _repo.dropShift(shiftId);
+    _hasUnsent = await _repo.hasUnsent();
+    await _setNotice(
+      'Prijavljeni ste na drugom uređaju i smjena $label se sada vodi tamo. '
+      '${unsent ? 'Unosi sa ovog telefona koji nisu bili poslani nisu uračunati. ' : ''}'
+      'Nastavite na tom uređaju, a ovdje se odjavite.',
+    );
+  }
+
   void _schedulePush() {
     _debounce?.cancel();
     _debounce = Timer(const Duration(seconds: 2), pushNow);
@@ -565,32 +736,30 @@ class WaiterSync extends ChangeNotifier {
 
   /// Šalje sve neposlane smjene radnika za kojeg je telefon prijavljen na serveru.
   /// Bez mreže ne radi ništa; unosi ostaju označeni i šalju se sljedeći put.
+  /// Svaka smjena se šalje posebno: smjena koju server odbije ne zaustavlja ostale.
   Future<void> pushNow() async {
     final workerId = _sessionWorkerId;
     if (_pushing || workerId == null) return;
     _pushing = true;
+    final errors = <String>[];
     try {
       final dirty = await _repo.dirtyShifts(workerId);
       for (final MapEntry(key: shiftId, value: revision) in dirty.entries) {
-        final shift = await _repo.exportShift(shiftId);
         try {
-          await _backend.pushShift(shift.toPayload());
-        } on ShiftConflictException catch (e) {
-          await _resolveConflict(shift, e);
-          continue;
-        }
-        await _repo.markClean(shiftId, revision);
-        // Gazda je možda usred smjene dodao artikal; preuzmi stavke koje nedostaju.
-        if (shift.closedAt == null) {
-          await _repo.importShift(await _backend.fetchShift(shiftId));
+          await _pushOne(shiftId, revision);
+        } on OfflineException {
+          rethrow;
+        } on SankoException catch (e) {
+          errors.add(e.message);
         }
       }
       await _syncImages();
-      _lastError = null;
+      _lastError = errors.isEmpty ? null : errors.join('\n');
     } on OfflineException {
       // Nema mreže; pokušava se ponovo kasnije.
+      if (errors.isNotEmpty) _lastError = errors.join('\n');
     } on SankoException catch (e) {
-      _lastError = e.message;
+      _lastError = [...errors, e.message].join('\n');
     } finally {
       _pushing = false;
       _hasUnsent = await _repo.hasUnsent();

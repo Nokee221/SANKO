@@ -57,6 +57,10 @@ abstract interface class WaiterBackend {
   /// Da li server još ima smjenu; gazda je može obrisati sa svim obračunima.
   Future<bool> shiftExists(String shiftId);
 
+  /// Vodi li ovaj uređaj još smjenu prijavljenog radnika; false kad ju je isti radnik
+  /// nastavio na drugom uređaju. Starija baza bez ove provjere uvijek daje true.
+  Future<bool> shiftOnThisDevice(String shiftId);
+
   /// Slike iz kataloga po oznakama.
   Future<List<CatalogImage>> fetchImages(List<String> ids);
 
@@ -81,6 +85,9 @@ abstract interface class WaiterBackend {
 
   /// Konobar stornira svoju narudžbu iz smjene u toku; vraća storniranu narudžbu.
   Future<Order> cancelOrder(String orderId, String reason);
+
+  /// Narudžbe lokala stornirane poslije [since] (zadnji dan); prazno kad baza to ne zna.
+  Future<List<Order>> fetchCancelledSince(DateTime since);
 
   /// Kasa način: smjena lokala kako je vidi prijavljeni konobar.
   Future<VenueShift> fetchVenueShift();

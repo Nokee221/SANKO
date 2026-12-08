@@ -1,8 +1,14 @@
 /// Greška koju korisnik treba vidjeti; poruka je već na bosanskom.
 class SankoException implements Exception {
-  SankoException(this.message);
+  SankoException(this.message, {this.code});
 
   final String message;
+
+  /// Kod greške sa servera (npr. 42501 kad smjena nije radnikova); null kad nije poznat.
+  final String? code;
+
+  /// Server je odbio jer zapis ne postoji ili nije prijavljenog radnika.
+  bool get notYours => code == '42501';
 
   @override
   String toString() => message;
@@ -34,7 +40,8 @@ enum ShiftConflict {
 }
 
 class ShiftConflictException extends SankoException {
-  ShiftConflictException(this.conflict, super.message);
+  ShiftConflictException(this.conflict, super.message)
+    : super(code: conflict.code);
 
   final ShiftConflict conflict;
 }

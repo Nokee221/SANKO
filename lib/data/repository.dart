@@ -1651,13 +1651,15 @@ class Repository extends ChangeNotifier implements AdminData {
     return {for (final r in rows) r['id'] as String: r['data'] as Uint8List};
   }
 
-  /// Smjene radnika koje imaju izmjene neposlane na server, sa revizijom u trenutku čitanja.
+  /// Smjene radnika koje imaju izmjene neposlane na server, sa revizijom u trenutku
+  /// čitanja, od najstarije.
   Future<Map<String, int>> dirtyShifts(String workerId) async {
     final rows = await _db.query(
       'shifts',
       columns: ['id', 'dirty'],
       where: 'dirty > 0 AND worker_id = ?',
       whereArgs: [workerId],
+      orderBy: 'opened_at',
     );
     return {for (final r in rows) r['id'] as String: r['dirty'] as int};
   }

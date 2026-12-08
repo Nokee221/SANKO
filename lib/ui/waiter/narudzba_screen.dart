@@ -17,9 +17,12 @@ import 'ulaz_screen.dart';
 
 /// Konobar bira sto (ako ih lokal ima), kuca artikle i šalje narudžbu na šank.
 class NarudzbaScreen extends StatefulWidget {
-  const NarudzbaScreen({super.key, required this.worker});
+  const NarudzbaScreen({super.key, required this.worker, this.shiftId});
 
   final Worker worker;
+
+  /// Smjena u kojoj konobar radi, za „Moje narudžbe”.
+  final String? shiftId;
 
   @override
   State<NarudzbaScreen> createState() => _NarudzbaScreenState();
@@ -88,6 +91,15 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
       });
     } on SankoException catch (e) {
       if (mounted) setState(() => _loadError = e.message);
+    }
+  }
+
+  Future<void> _refreshLeft() async {
+    try {
+      final left = await SyncScope.of(context).portionsLeft();
+      if (mounted) setState(() => _left = left);
+    } on SankoException {
+      // Ostaje stanje umanjeno za poslano.
     }
   }
 
@@ -219,6 +231,17 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
             ),
           ),
         );
+      // Poslano se odmah oduzme sa stanja, pa pločica bez robe odmah posivi
+      // (bug 17 iz izvještaja 07.12.); tačno stanje stiže odmah zatim.
+      if (_left.isNotEmpty) {
+        setState(() {
+          _left = {
+            for (final e in _left.entries)
+              e.key: (e.value - _countOf(e.key)).clamp(0, e.value),
+          };
+        });
+        unawaited(_refreshLeft());
+      }
       _clear();
       // Sljedeća narudžba je obično za drugi sto.
       if (_menu!.tables.isNotEmpty) setState(() => _table = null);
@@ -236,7 +259,8 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
   void _openMine() => Navigator.push(
     context,
     MaterialPageRoute(
-      builder: (_) => MojeNarudzbeScreen(worker: widget.worker),
+      builder: (_) =>
+          MojeNarudzbeScreen(worker: widget.worker, shiftId: widget.shiftId),
     ),
   );
 
@@ -656,13 +680,17 @@ class _Message extends StatelessWidget {
   }
 }
 
-/// Narudžbe konobara od danas: šta šank još sprema, šta je gotovo, i „Moja prodaja”:
-/// svaki artikal sa količinom, cijenom i iznosom, da konobar uporedi sa svojim novcem.
-/// Odavde konobar i stornira pogrešno ukucanu narudžbu.
+/// Narudžbe konobara u smjeni (bez smjene: od danas): šta šank još sprema, šta je
+/// gotovo, i „Moja prodaja”: svaki artikal sa količinom, cijenom i iznosom, da konobar
+/// uporedi sa svojim novcem. Odavde konobar i stornira pogrešno ukucanu narudžbu.
 class MojeNarudzbeScreen extends StatefulWidget {
-  const MojeNarudzbeScreen({super.key, required this.worker});
+  const MojeNarudzbeScreen({super.key, required this.worker, this.shiftId});
 
   final Worker worker;
+
+  /// Smjena u kojoj konobar radi: broji se samo ona, i kad pređe ponoć, a ne
+  /// ranije smjene istog dana (bug 9 iz izvještaja 07.12.).
+  final String? shiftId;
 
   @override
   State<MojeNarudzbeScreen> createState() => _MojeNarudzbeScreenState();
@@ -675,6 +703,10 @@ class _MojeNarudzbeScreenState extends State<MojeNarudzbeScreen> {
   String? _error;
   Timer? _timer;
   _MyTab _tab = _MyTab.open;
+
+  /// Ovaj telefon vodi smjenu (šef, ili jedini konobar): smije stornirati i
+  /// narudžbu koju je šank već završio.
+  bool _chief = false;
 
   @override
   void initState() {
@@ -696,12 +728,17 @@ class _MojeNarudzbeScreenState extends State<MojeNarudzbeScreen> {
   Future<void> _load() async {
     if (!mounted) return;
     try {
-      final orders = await SyncScope.of(
-        context,
-      ).orders(widget.worker, mine: true);
+      final open = await RepoScope.of(context).openShift();
+      if (!mounted) return;
+      final sync = SyncScope.of(context);
+      final shiftId = widget.shiftId;
+      final orders = shiftId == null
+          ? await sync.orders(widget.worker, mine: true)
+          : await sync.myShiftOrders(widget.worker, shiftId);
       if (mounted) {
         setState(() {
           _orders = orders;
+          _chief = open != null && open.workerId == widget.worker.id;
           _error = null;
         });
       }
@@ -800,7 +837,7 @@ class _MojeNarudzbeScreenState extends State<MojeNarudzbeScreen> {
                   ),
                   ButtonSegment(
                     value: _MyTab.finished,
-                    label: Text('Gotove (${finished.length})'),
+                    label: Text('Gotove/storno (${finished.length})'),
                   ),
                   const ButtonSegment(
                     value: _MyTab.sales,
@@ -860,7 +897,10 @@ class _MojeNarudzbeScreenState extends State<MojeNarudzbeScreen> {
           _MyOrderCard(
             order: o,
             hasBar: SyncScope.of(context).hasBar,
-            onCancel: () => _cancel(o),
+            // Poslužena narudžba: storno samo šef smjene (bug 2 iz izvještaja 07.12.).
+            onCancel: o.isCancelled || (o.isDone && !_chief)
+                ? null
+                : () => _cancel(o),
             onDone: () => _markDone(o),
           ),
       ],
@@ -1046,7 +1086,9 @@ class _MyOrderCard extends StatelessWidget {
 
   /// Bez šankera narudžba čeka konobara, i on je označava kao gotovu.
   final bool hasBar;
-  final VoidCallback onCancel;
+
+  /// Null kad konobar ovu narudžbu ne može stornirati.
+  final VoidCallback? onCancel;
   final VoidCallback onDone;
 
   @override
@@ -1122,7 +1164,7 @@ class _MyOrderCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (!order.isCancelled)
+                if (onCancel != null)
                   TextButton.icon(
                     style: TextButton.styleFrom(
                       foregroundColor: ModeColors.rashod,

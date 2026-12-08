@@ -24,6 +24,18 @@ class _PredajaScreenState extends State<PredajaScreen> {
   final _cash = TextEditingController();
   final _card = TextEditingController();
 
+  /// Način rada obračun: šta je naručeno u smjeni, za poređenje sa prebrojanim.
+  int? _ordered;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final ordered = await SyncScope.of(context).orderedAmount(widget.shiftId);
+      if (mounted) setState(() => _ordered = ordered);
+    });
+  }
+
   @override
   void dispose() {
     _kitchen.dispose();
@@ -51,7 +63,9 @@ class _PredajaScreenState extends State<PredajaScreen> {
       cash: handover.cash,
       card: handover.card,
     );
-    final difference = result.difference!;
+    // Rashod veći od prodaje: ne predaje se ništa, a manjak u kasi nije „višak” (bug 20).
+    final overspent = result.total < 0;
+    final difference = overspent ? result.handedOver! : result.difference!;
     final anomalies = obracun.lines.where((l) => l.hasAnomaly).toList();
     // Kasa način: konobari koji još nisu završili svoju smjenu.
     final unfinished = await SyncScope.of(
@@ -66,7 +80,12 @@ class _PredajaScreenState extends State<PredajaScreen> {
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Za predati: ${fmtKm(result.total)}'),
+          Text(
+            overspent
+                ? 'Rashod je veći od prodaje za ${fmtKm(-result.total)}; '
+                      'to vidi i gazda.'
+                : 'Za predati: ${fmtKm(result.total)}',
+          ),
           Text('Predajete: ${fmtKm(result.handedOver!)}'),
           if (difference != 0) ...[
             const SizedBox(height: 8),
@@ -81,6 +100,10 @@ class _PredajaScreenState extends State<PredajaScreen> {
                 fontWeight: FontWeight.bold,
               ),
             ),
+          ],
+          if (_orderedNote(obracun) case final note?) ...[
+            const SizedBox(height: 8),
+            Text(note, style: const TextStyle(fontWeight: FontWeight.bold)),
           ],
           if (anomalies.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -110,6 +133,18 @@ class _PredajaScreenState extends State<PredajaScreen> {
           RepoScope.of(context).closeShift(widget.shiftId, handover: handover),
     );
     if (closed && mounted) Navigator.pop(context, true);
+  }
+
+  /// Po narudžbama je drugačije nego po prebrojanom stanju; null kad je isto ili
+  /// se ne zna. Za predaju važi prebrojano stanje.
+  String? _orderedNote(Obracun obracun) {
+    final ordered = _ordered;
+    if (ordered == null || ordered == obracun.sank) return null;
+    final diff = ordered - obracun.sank;
+    return 'Po narudžbama ${fmtKm(ordered)}, po prebrojanom stanju '
+        '${fmtKm(obracun.sank)}: razlika ${fmtKm(diff.abs())}. '
+        '${diff > 0 ? 'Naručeno je više nego što fali na stanju: provjerite brojanje i ulaz robe.' : 'Sa stanja je otišlo više nego što je naručeno: dio robe je izašao bez narudžbe.'} '
+        'Za predaju važi prebrojano stanje; razliku vidi i gazda.';
   }
 
   Widget _field(
@@ -149,24 +184,26 @@ class _PredajaScreenState extends State<PredajaScreen> {
         final handover = _handover;
         final kitchen = _amount(_kitchen) ?? 0;
         final total = obracun.sank + kitchen - obracun.expenses;
+        // Rashod veći od prodaje: predaje se ništa (bug 20 iz izvještaja 07.12.).
+        final overspent = total < 0;
         final difference = handover == null
             ? null
-            : handover.cash + handover.card - total;
+            : handover.cash + handover.card - (overspent ? 0 : total);
         final anomalies = obracun.lines.where((l) => l.hasAnomaly).toList();
         return ModeScaffold(
           narrow: true,
           title: 'Predaja',
           subtitle: 'Kuhinja i novac na kraju smjene',
           header: [
-            const Text(
-              'Za predati',
-              style: TextStyle(color: Colors.white60, fontSize: 14),
+            Text(
+              overspent ? 'Rashod je veći od prodaje za' : 'Za predati',
+              style: const TextStyle(color: Colors.white60, fontSize: 14),
             ),
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
-                fmtKm(total),
+                fmtKm(overspent ? -total : total),
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 34,
@@ -209,6 +246,10 @@ class _PredajaScreenState extends State<PredajaScreen> {
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (_orderedNote(obracun) case final note?) ...[
+                _Note(color: Theme.of(context).colorScheme.error, text: note),
+                const SizedBox(height: 12),
+              ],
               if (anomalies.isNotEmpty) ...[
                 _Note(
                   color: Theme.of(context).colorScheme.error,
@@ -238,6 +279,10 @@ class _PredajaScreenState extends State<PredajaScreen> {
                 child: Column(
                   children: [
                     _Row(label: 'Šank', amount: obracun.sank),
+                    if (_ordered case final ordered?) ...[
+                      const SizedBox(height: 6),
+                      _Row(label: 'Šank po narudžbama', amount: ordered),
+                    ],
                     const SizedBox(height: 6),
                     if (kitchen != 0) ...[
                       _Row(label: 'Kuhinja', amount: kitchen),

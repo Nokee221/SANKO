@@ -139,9 +139,12 @@ class FakeBackend implements WaiterBackend {
     }
     if (open.workerId != sessionWorkerId) {
       final me = await _me();
-      (kasa.members[open.id] ??= {}).putIfAbsent(
-        me.id,
-        () => (name: me.name, member: ShiftMember(joinedAt: DateTime.now())),
+      final members = kasa.members[open.id] ??= {};
+      final m = members[me.id];
+      // Ponovni ulazak poslije „Završi moju smjenu” je vraća (kao join_shift).
+      members[me.id] = (
+        name: me.name,
+        member: ShiftMember(joinedAt: m?.member.joinedAt ?? DateTime.now()),
       );
     }
     return fetchVenueShift();
@@ -347,7 +350,44 @@ class FakeBackend implements WaiterBackend {
   @override
   Future<RemoteShift> fetchShift(String shiftId) async {
     _requireNetwork();
+    final rows = await db.query(
+      'shifts',
+      columns: ['worker_id'],
+      where: 'id = ?',
+      whereArgs: [shiftId],
+    );
+    // Kao fetch_shift: samo smjena prijavljenog radnika.
+    if (rows.isEmpty || rows.single['worker_id'] != sessionWorkerId) {
+      throw SankoException('Smjena ne postoji ili nije vaša', code: '42501');
+    }
     return server.exportShift(shiftId);
+  }
+
+  @override
+  Future<List<Order>> fetchCancelledSince(DateTime since) async {
+    _requireNetwork();
+    return [
+      for (final o in orders)
+        if (o.cancelledAt != null && o.cancelledAt!.isAfter(since)) o,
+    ];
+  }
+
+  @override
+  Future<bool> shiftOnThisDevice(String shiftId) async {
+    _requireNetwork();
+    final rows = await db.query(
+      'shifts',
+      columns: ['worker_id', 'closed_at'],
+      where: 'id = ?',
+      whereArgs: [shiftId],
+    );
+    if (rows.isEmpty ||
+        rows.single['worker_id'] != sessionWorkerId ||
+        rows.single['closed_at'] != null) {
+      return true;
+    }
+    final owner = await server.meta('owner:$shiftId');
+    return owner == null || owner == deviceId;
   }
 
   @override
@@ -391,7 +431,7 @@ class FakeBackend implements WaiterBackend {
     final id = payload['id'] as String;
     final shift = await db.query('shifts', where: 'id = ?', whereArgs: [id]);
     if (shift.isEmpty || shift.single['worker_id'] != sessionWorkerId) {
-      throw SankoException('Smjena ne postoji ili nije vaša');
+      throw SankoException('Smjena ne postoji ili nije vaša', code: '42501');
     }
     if (shift.single['closed_by_admin'] == 1) {
       throw ShiftConflictException(
@@ -529,6 +569,14 @@ class FakeBackend implements WaiterBackend {
     final worker = (await server.workers()).firstWhere(
       (w) => w.id == sessionWorkerId,
     );
+    // Način rada kasa: narudžba bez otvorene smjene se ne prima (SK021).
+    if (kasa.salesFromOrders && await server.openShift() == null) {
+      throw SankoException(
+        'Smjena je zaključena, narudžba nije primljena. Započnite novu smjenu, '
+        'pa pošaljite narudžbu ponovo.',
+        code: 'SK021',
+      );
+    }
     // Kasa način: kuca samo šef ili konobar koji je u smjeni i nije je završio.
     if (kasa.mode) {
       final open = await server.openShift();
@@ -641,9 +689,24 @@ class FakeBackend implements WaiterBackend {
     final me = (await server.workers()).firstWhere(
       (w) => w.id == sessionWorkerId,
     );
-    if (o.workerName != me.name) {
+    // Kao cancel_order: samo iz otvorene smjene; šef smjene i tuđu i poslije „Gotovo”.
+    final open = await server.openShift();
+    if (open == null || o.createdAt.isBefore(open.openedAt)) {
       throw SankoException(
-        'Stornirati može samo konobar koji je narudžbu kucao.',
+        'Smjena te narudžbe je zaključena. Storno sada može uraditi samo gazda '
+        'ispravkom obračuna.',
+      );
+    }
+    final chief = open.workerId == me.id;
+    if (o.workerName != me.name && !chief) {
+      throw SankoException(
+        'Stornirati može samo konobar koji je narudžbu kucao ili šef smjene.',
+        code: '42501',
+      );
+    }
+    if (o.isDone && !chief) {
+      throw SankoException(
+        'Narudžba je već poslužena. Stornirati je može samo šef smjene.',
       );
     }
     if (reason.trim().isEmpty) throw SankoException('Upišite razlog storna.');

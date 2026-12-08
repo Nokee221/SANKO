@@ -101,7 +101,9 @@ class _ChiefHomeState extends State<_ChiefHome> {
                       : 'Kucanje za stolom; gotove označavate sami',
                   icon: Icons.receipt_long_outlined,
                   color: ModeColors.narudzba,
-                  onTap: () => _open(NarudzbaScreen(worker: worker)),
+                  onTap: () => _open(
+                    NarudzbaScreen(worker: worker, shiftId: widget.shift.id),
+                  ),
                 ),
                 tiles: [
                   SmallTile(
@@ -109,7 +111,12 @@ class _ChiefHomeState extends State<_ChiefHome> {
                     subtitle: 'U toku, gotove, storno',
                     icon: Icons.list_alt_outlined,
                     color: ModeColors.narudzba,
-                    onTap: () => _open(MojeNarudzbeScreen(worker: worker)),
+                    onTap: () => _open(
+                      MojeNarudzbeScreen(
+                        worker: worker,
+                        shiftId: widget.shift.id,
+                      ),
+                    ),
                   ),
                   SmallTile(
                     title: 'Obračun',

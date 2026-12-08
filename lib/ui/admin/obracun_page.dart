@@ -435,6 +435,7 @@ class _ObracunPageState extends State<ObracunPage> {
                         key: ValueKey('workers-${s.id}'),
                         seq: s.seq,
                         workers: workers,
+                        counted: s.isClosed ? data.byShift[s.id]!.sank : null,
                       ),
                     ],
                   ...() {
@@ -647,10 +648,19 @@ class _CloseShiftDialogState extends State<_CloseShiftDialog> {
 /// koliko je ko prodao kojeg artikla; izbor jednog konobara pokazuje samo njegovo.
 /// Pare broji šef za cijelu smjenu, pa manjak ostaje na nivou smjene.
 class _WorkerSales extends StatefulWidget {
-  const _WorkerSales({super.key, required this.seq, required this.workers});
+  const _WorkerSales({
+    super.key,
+    required this.seq,
+    required this.workers,
+    this.counted,
+  });
 
   final int seq;
   final List<ShiftWorker> workers;
+
+  /// Šank po prebrojanom stanju zaključene smjene, za poređenje sa narudžbama
+  /// (bug 22 iz izvještaja 07.12.); null dok je smjena otvorena.
+  final int? counted;
 
   @override
   State<_WorkerSales> createState() => _WorkerSalesState();
@@ -719,6 +729,19 @@ class _WorkerSalesState extends State<_WorkerSales> {
                 ),
               ],
             ),
+            if (widget.counted case final counted?
+                when total > 0 && counted != total) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Po narudžbama ${fmtKm(total)}, po prebrojanom stanju '
+                '${fmtKm(counted)}: razlika ${fmtKm((total - counted).abs())} '
+                '(${total > counted ? 'naručeno više nego što fali na stanju' : 'sa stanja otišlo više nego što je naručeno'}).',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
             if (!single) ...[
               const SizedBox(height: 14),
               Wrap(
@@ -1100,6 +1123,16 @@ class _Cancelled extends StatelessWidget {
                       '${fmtTime(o.cancelledAt!)} · ${o.cancelReason ?? ''}',
                       style: muted,
                     ),
+                    // Šank je narudžbu već završio: piće je posluženo (bug 2).
+                    if (o.isDone)
+                      Text(
+                        'Stornirano poslije posluživanja (gotovo '
+                        '${fmtTime(o.doneAt!)})',
+                        style: const TextStyle(
+                          color: SankoColors.failed,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                   ],
                 ),
               ),

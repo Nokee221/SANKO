@@ -123,6 +123,24 @@ class _StanjeScreenState extends State<StanjeScreen> {
         initial: line.closing,
       );
       if (result == null || !mounted) return;
+      // Više nego što je bilo daje minus u iznosu; upozori odmah, ne tek na predaji
+      // (bug 23 iz izvještaja 07.12.).
+      if (result.value case final value? when value > line.total) {
+        final ok = await confirm(
+          context,
+          title: 'Više nego što je bilo?',
+          action: 'Upiši ipak',
+          color: ModeColors.stanje,
+          content: Text(
+            '${line.name}: bilo je ${line.total}'
+            '${line.received == 0 ? '' : ' (${line.opening} + ulaz ${line.received})'}, '
+            'a upisano je $value.\n\nDa li je stigla roba koja nije upisana u ULAZ? '
+            'Tada je prvo upišite u ULAZ. Inače provjerite brojanje: ovako je '
+            'prodano manje od nule, pa iznos ide u minus.',
+          ),
+        );
+        if (!ok || !mounted) return;
+      }
       await guard(
         context,
         () => RepoScope.of(

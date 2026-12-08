@@ -79,3 +79,20 @@ void logOut(BuildContext context, {String? message}) {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 }
+
+/// Odjava na dugme: kad nešto sa telefona nije stiglo na server, radnik to vidi i
+/// odluči prije odjave (bug 5 iz izvještaja 07.12.).
+Future<void> askLogOut(BuildContext context) async {
+  final unsent = await SyncScope.of(context).unsentBeforeLogout();
+  if (!context.mounted) return;
+  if (unsent != null) {
+    final ok = await confirm(
+      context,
+      title: 'Nije sve poslano',
+      action: 'Odjavi se ipak',
+      content: Text(unsent),
+    );
+    if (!ok || !context.mounted) return;
+  }
+  logOut(context);
+}
