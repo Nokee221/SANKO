@@ -883,6 +883,11 @@ class Repository extends ChangeNotifier implements AdminData {
   @override
   Future<List<Order>> cancelledOrders(List<Shift> shifts) async => const [];
 
+  /// Narudžbe se vode samo na serveru, pa lokalna baza nema historije artikla.
+  @override
+  Future<List<Order>> itemOrders(List<Shift> shifts, String itemId) async =>
+      const [];
+
   @override
   Future<List<ShiftCorrection>> corrections(List<String> shiftIds) async {
     if (shiftIds.isEmpty) return const [];

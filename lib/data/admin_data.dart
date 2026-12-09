@@ -90,6 +90,10 @@ abstract interface class AdminData implements Listenable {
   /// Stornirane narudžbe kucane u vrijeme datih smjena, najstarije prvo.
   Future<List<Order>> cancelledOrders(List<Shift> shifts);
 
+  /// Narudžbe sa artiklom [itemId] kucane u vrijeme datih smjena, najstarije prve,
+  /// zajedno sa storniranim. U svakoj narudžbi su samo stavke tog artikla.
+  Future<List<Order>> itemOrders(List<Shift> shifts, String itemId);
+
   /// Kasa način: konobari po smjeni (šef prvi) sa prodajom i predajom; samo
   /// smjene u kojima je bilo više konobara.
   Future<Map<String, List<ShiftWorker>>> shiftWorkers(List<String> shiftIds);

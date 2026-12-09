@@ -688,6 +688,39 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
   }
 
   @override
+  Future<List<Order>> itemOrders(List<Shift> shifts, String itemId) async {
+    if (shifts.isEmpty) return const [];
+    final from = shifts
+        .map((s) => s.openedAt)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    final to = shifts.any((s) => s.closedAt == null)
+        ? DateTime.now()
+        : shifts.map((s) => s.closedAt!).reduce((a, b) => a.isAfter(b) ? a : b);
+    Future<List<Map<String, dynamic>>> fetch(String cancel) => _call(
+      () => _client
+          .from('orders')
+          .select(
+            'id, number, worker_name, table_name, note, created_at, done_at, '
+            '$cancel'
+            'lines:order_lines!inner(item_id, name:item_name, variant, price, qty)',
+          )
+          .eq('venue_id', venueId)
+          .eq('lines.item_id', itemId)
+          .gte('created_at', from.toUtc().toIso8601String())
+          .lte('created_at', to.toUtc().toIso8601String())
+          .order('created_at', ascending: true),
+    );
+    List<Map<String, dynamic>> rows;
+    try {
+      rows = await fetch('cancelled_at, cancel_reason, ');
+    } on SankoException {
+      // Baza bez skripte za storno nema te kolone.
+      rows = await fetch('');
+    }
+    return [for (final r in rows) Order.fromJson(r)];
+  }
+
+  @override
   Future<void> addOpeningStock(String itemId, int qty) => _write(() async {
     await _client.rpc(
       'admin_add_opening_stock',

@@ -9,6 +9,7 @@ import '../../domain/stats.dart';
 import '../common.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'item_history.dart';
 import 'obracun_pdf.dart';
 import 'prosjek_page.dart';
 import 'save_file.dart';
@@ -410,6 +411,12 @@ class _ObracunPageState extends State<ObracunPage> {
                         lines: obracun.lines,
                         expected: expected,
                         perShift: selected != null,
+                        onOpen: (l) => showItemHistory(
+                          context,
+                          data: AdminScope.of(context),
+                          line: l,
+                          shifts: shown,
+                        ),
                       ),
                     ];
                   }(),
@@ -2151,7 +2158,11 @@ class _ObracunTables extends StatelessWidget {
     required this.lines,
     required this.expected,
     required this.perShift,
+    required this.onOpen,
   });
+
+  /// Klik na artikal otvara njegovu historiju.
+  final void Function(ObracunLine line) onOpen;
 
   final List<ObracunLine> lines;
 
@@ -2166,6 +2177,7 @@ class _ObracunTables extends StatelessWidget {
         lines: lines,
         expected: expected,
         perShift: perShift,
+        onOpen: onOpen,
       );
     }
     return LayoutBuilder(
@@ -2181,6 +2193,7 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: 1,
                 expected: expected,
                 perShift: perShift,
+                onOpen: onOpen,
               ),
             ),
           );
@@ -2196,6 +2209,7 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: 1,
                 expected: expected,
                 perShift: perShift,
+                onOpen: onOpen,
               ),
             ),
           );
@@ -2210,6 +2224,7 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: 1,
                 expected: expected,
                 perShift: perShift,
+                onOpen: onOpen,
               ),
             ),
             const SizedBox(width: 16),
@@ -2219,6 +2234,7 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: half + 1,
                 expected: expected,
                 perShift: perShift,
+                onOpen: onOpen,
               ),
             ),
           ],
@@ -2234,7 +2250,10 @@ class _ObracunTable extends StatelessWidget {
     required this.firstNumber,
     required this.expected,
     required this.perShift,
+    required this.onOpen,
   });
+
+  final void Function(ObracunLine line) onOpen;
 
   final List<ObracunLine> lines;
   final int firstNumber;
@@ -2316,53 +2335,72 @@ class _ObracunTable extends StatelessWidget {
                     )
                   : null,
               children: [
-                cell(
-                  '${firstNumber + i}',
-                  style: number.copyWith(color: SankoColors.muted),
-                ),
-                cell(
-                  l.name,
-                  right: false,
-                  style: number.copyWith(fontWeight: FontWeight.w700),
-                ),
-                cell('${l.opening}'),
-                cell(l.received == 0 ? '' : '${l.received}'),
-                cell('${l.total}'),
-                if (expected.containsKey(l.itemId))
+                for (final c in <Widget>[
+                  cell(
+                    '${firstNumber + i}',
+                    style: number.copyWith(color: SankoColors.muted),
+                  ),
                   Tooltip(
-                    message:
-                        'Inače oko ${fmtAvg(expected[l.itemId]!)} '
-                        '${perShift ? 'po smjeni' : 'po danu'}',
-                    child: cell(
-                      qty(l.consumed),
-                      style: number.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                  )
-                else
-                  cell(qty(l.consumed)),
-                cell(qty(l.closing)),
-                cell(
-                  fmtMoney(l.price),
-                  style: number.copyWith(color: SankoColors.muted),
-                ),
-                cell(
-                  l.amount == null || l.amount == 0 ? '–' : fmtMoney(l.amount!),
-                  style: number.copyWith(fontWeight: FontWeight.w700),
-                ),
-                Tooltip(
-                  message: l.cost == null
-                      ? 'Nema nabavne cijene; upišite je u Artiklima'
-                      : 'Nabavna vrijednost ${l.purchase == null ? '–' : fmtKm(l.purchase!)}',
-                  child: cell(
-                    l.profit == null || l.consumed == 0
-                        ? '–'
-                        : fmtMoney(l.profit!),
-                    style: number.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: SankoColors.profit,
+                    message: 'Kada je prodano',
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: cell(
+                            l.name,
+                            right: false,
+                            style: number.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.schedule,
+                          size: 15,
+                          color: SankoColors.muted,
+                        ),
+                      ],
                     ),
                   ),
-                ),
+                  cell('${l.opening}'),
+                  cell(l.received == 0 ? '' : '${l.received}'),
+                  cell('${l.total}'),
+                  if (expected.containsKey(l.itemId))
+                    Tooltip(
+                      message:
+                          'Inače oko ${fmtAvg(expected[l.itemId]!)} '
+                          '${perShift ? 'po smjeni' : 'po danu'}',
+                      child: cell(
+                        qty(l.consumed),
+                        style: number.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                    )
+                  else
+                    cell(qty(l.consumed)),
+                  cell(qty(l.closing)),
+                  cell(
+                    fmtMoney(l.price),
+                    style: number.copyWith(color: SankoColors.muted),
+                  ),
+                  cell(
+                    l.amount == null || l.amount == 0
+                        ? '–'
+                        : fmtMoney(l.amount!),
+                    style: number.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  Tooltip(
+                    message: l.cost == null
+                        ? 'Nema nabavne cijene; upišite je u Artiklima'
+                        : 'Nabavna vrijednost ${l.purchase == null ? '–' : fmtKm(l.purchase!)}',
+                    child: cell(
+                      l.profit == null || l.consumed == 0
+                          ? '–'
+                          : fmtMoney(l.profit!),
+                      style: number.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: SankoColors.profit,
+                      ),
+                    ),
+                  ),
+                ])
+                  TableRowInkWell(onTap: () => onOpen(l), child: c),
               ],
             ),
         ],
@@ -2682,7 +2720,10 @@ class _ObracunCards extends StatefulWidget {
     required this.lines,
     required this.expected,
     required this.perShift,
+    required this.onOpen,
   });
+
+  final void Function(ObracunLine line) onOpen;
 
   final List<ObracunLine> lines;
   final Map<String, double> expected;
@@ -2755,7 +2796,7 @@ class _ObracunCardsState extends State<_ObracunCards> {
               children: [
                 for (final (i, l) in shown.indexed) ...[
                   if (i > 0) const Divider(),
-                  _card(l),
+                  InkWell(onTap: () => widget.onOpen(l), child: _card(l)),
                 ],
               ],
             ),
