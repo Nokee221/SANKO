@@ -22,8 +22,8 @@ provjera stanja na serveru) važi samo za lokal kojem ga superadmin uključi. Za
 | 8 | `migrations/20261202030000_sef_smjene.sql` | šef smjene, zamjena šefa, završetak smjene konobara, prekidač u panelu superadmina | ne | da (dopune posebno: `izdanja/dev/9_…`, `10_…`, `11_zamjena_sefa.sql`) | ne |
 | 9 | `migrations/20261203000000_uredjaj_i_prodaja_konobara.sql` | jedan uređaj po radniku u smjeni, odjava na serveru, rad bez šankera, prodaja po konobaru za gazdu | ne | da (`izdanja/dev/12_…`, 03.12.) | ne |
 | 10 | `migrations/20261203010000_prodaja_konobara_svi_lokali.sql` | prodaja po konobaru i u lokalu sa jednim konobarom | da | ? (`izdanja/dev/13_…`) | ne |
-| 11 | `migrations/20261203020000_statistika_konobara.sql` | statistika svakog konobara za gazdu (Radnici) | da | da (`izdanja/dev/14_…`, 03.12.) | ne |
-| 12 | `migrations/20261204000000_nacin_rada.sql` | način rada lokala (obračun / kasa), bira se pri otvaranju kafića | da | da (`izdanja/dev/15_…`, 04.12.) | ne |
+| 11 | `migrations/20261203020000_statistika_konobara.sql` | statistika svakog konobara za gazdu (Radnici) | ne | da (`izdanja/dev/14_…`, 03.12.) | ne |
+| 12 | `migrations/20261204000000_nacin_rada.sql` | način rada lokala (obračun / kasa), bira se pri otvaranju kafića | ne | da (`izdanja/dev/15_…`, 04.12.) | ne |
 | 13 | `migrations/20261208000000_ispravke_izvjestaja.sql` | ispravke iz izvještaja 07.12. (bug 1: narudžba bez otvorene smjene se ne prima u načinu kasa; bug 2: storno poslužene narudžbe samo šef). Vidi `POPRAVKE_nacin-rada.md` | da | da (`izdanja/dev/16_…`, 08.12.) | ne |
 | 14 | `migrations/20261208010000_ispravke_izvjestaja_2.sql` | ispravke iz izvještaja 07.12., drugi dio (bug 4: telefon pita vodi li još smjenu; bug 7: povratak u smjenu poslije „Završi moju smjenu”; bug 8: „Više konobara” se ne mijenja usred smjene) | da | da (`izdanja/dev/17_…`, 08.12.) | ne |
 | 15 | `migrations/20261208020000_ispravke_izvjestaja_3.sql` | ispravke iz izvještaja 07.12., treći dio (bug 14: broj narudžbe po danu smjene, ne kreće od 1 u ponoć; „Moje narudžbe” po smjeni i za staru aplikaciju; bug 11: šank saznaje za storno) | da | da (`izdanja/dev/18_…`, 08.12.) | ne |

@@ -1,0 +1,42 @@
+import uuid, json
+from s_setup import fresh
+from h import *
+srv, c = fresh("s6")
+print("== Scenario 6: kasa + više konobara + kuhinja")
+v, owner = venue(c, "Restoran", "REST01", work_mode="kasa", kasa_mode=True, kitchen=True)
+meso = item(c, v, "MESO", 0, 2000, kind="namirnica", cost=18)
+cev = item(c, v, "ĆEVAPI 10", 1200, 0, kind="jelo")
+kola = item(c, v, "KOLA", 350, 20)
+sql(c, "insert into recipe_lines (venue_id, dish_id, ingredient_id, qty) values (%s,%s,%s,250)", v, cev, meso)
+ow = Api(srv, owner)
+amra = worker(srv, owner, v, "Amra", "1111"); dino = worker(srv, owner, v, "Dino", "4444")
+worker(srv, owner, v, "Kemo", "3333", role="kuhar")
+ow.rpc("admin_set_worker_lead", p_worker_id=amra, p_lead=True)
+a = login(srv, "REST01", "1111"); d = login(srv, "REST01", "4444"); k = login(srv, "REST01", "3333")
+e = d.err("start_shift", p_token=d.token, p_shift_id=str(uuid.uuid4()))
+check(e is not None, f"konobar koji nije šef ne otvara smjenu ({e and e[1]})")
+sid = str(uuid.uuid4()); a.rpc("start_shift", p_token=a.token, p_shift_id=sid)
+r = d.err("join_shift", p_token=d.token); check(r is None, f"Dino ulazi u smjenu ({r})")
+od = order(d, [(cev, 3), (kola, 2)])
+oa = order(a, [(kola, 1)])
+ko = k.rpc("kitchen_orders", p_token=k.token)
+check(len(ko) == 1 and ko[0]["id"] == od["id"], "kuhinja vidi Dinovo jelo")
+e = d.err("place_order", p_token=d.token, p_order={"id": str(uuid.uuid4()), "lines": [{"item_id": str(kola), "variant": "", "qty": 18}]})
+check(e and e[0] == "SK020", "kasa provjera stanja važi i za člana smjene")
+k.rpc("set_kitchen_done", p_token=k.token, p_order_id=od["id"], p_done=True)
+st = d.rpc("shift_members_status", p_token=d.token, p_shift_id=sid)
+print("  članovi:", json.dumps(st, ensure_ascii=False)[:200])
+r = d.err("member_finish", p_token=d.token, p_shift_id=sid); check(r is None, f"Dino završava svoju smjenu ({r})")
+sw = ow.rpc("admin_shift_workers", p_shift_ids=uuid.UUID(sid) and [uuid.UUID(sid)])
+print("  prodaja po konobaru:", json.dumps(sw, ensure_ascii=False)[:300])
+r = a.err("sync_shift", p_token=a.token, p_shift={"id": sid, "closed_at": "2030-01-01T00:00:00Z", "receipts": [], "expenses": [],
+   "counts": [{"item_id": str(kola), "closing_qty": 17}], "kitchen": 0, "cash": 4650, "card": 0})
+check(r is None, f"šef zaključuje smjenu ({r})")
+s = sql(c, "select kitchen from shifts where id=%s", sid)[0][0]
+check(s == 3600, f"kuhinja 3×12,00 = 36,00 KM ({s})")
+m = sql(c, "select closing_qty from shift_lines where shift_id=%s and item_id=%s", sid, meso)[0][0]
+check(m == 2000 - 750, f"meso 2000 − 3×250 = 1250 g ({m})")
+print(f"\nREZULTAT: {len(OKS)} ok, {len(FAILS)} pada")
+for f in FAILS: print("  PADA:", f)
+import sys
+sys.exit(1 if FAILS else 0)
