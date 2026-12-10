@@ -289,8 +289,8 @@ class _KasaGateState extends State<KasaGate> {
                           onPressed: _busy ? null : () => _takeOver(shift),
                           icon: const Icon(Icons.swap_horiz),
                           label: Text(
-                            'Ja sam šef ove smjene: preuzmi od '
-                            '${shift.chiefName}',
+                            'Preuzmi vođenje smjene '
+                            '(sada: ${shift.chiefName})',
                             style: const TextStyle(fontSize: 16),
                           ),
                         ),

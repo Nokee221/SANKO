@@ -181,11 +181,15 @@ class _ObracunPageState extends State<ObracunPage> {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            TextButton(
-              onPressed: () => _setDay(DateTime.now()),
-              child: const Text('Danas'),
-            ),
+            // „Danas” samo kad je izabran drugi dan; na telefonu inače gura
+            // dugme za osvježavanje van ekrana.
+            if (!DateUtils.isSameDay(_day, DateTime.now())) ...[
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: () => _setDay(DateTime.now()),
+                child: const Text('Danas'),
+              ),
+            ],
             const Spacer(),
             IconButton(
               tooltip: 'Osvježi',
@@ -1877,7 +1881,7 @@ class _ProfitStat extends StatelessWidget {
   Widget build(BuildContext context) {
     final missing = obracun.missingCost;
     final note = !obracun.hasCosts
-        ? 'nabavne cijene nisu upisane'
+        ? 'upišite nabavne cijene'
         : missing.isEmpty
         ? 'za predati − nabavna ${fmtKm(obracun.purchase)}'
         : 'bez nabavne cijene: ${missing.map((l) => l.name).join(', ')}';
@@ -1912,14 +1916,16 @@ class _ProfitStat extends StatelessWidget {
               fit: BoxFit.scaleDown,
               alignment: Alignment.bottomLeft,
               child: Text(
-                fmtKm(obracun.totalProfit),
-                style: const TextStyle(
+                // Bez nabavnih cijena zarada bi bila isto što i promet, pa se
+                // ne pokazuje broj koji zavarava.
+                obracun.hasCosts ? fmtKm(obracun.totalProfit) : '—',
+                style: TextStyle(
                   fontSize: 28,
                   height: 1.1,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -1,
                   fontFeatures: tabularFigures,
-                  color: SankoColors.ink,
+                  color: obracun.hasCosts ? SankoColors.ink : SankoColors.muted,
                 ),
               ),
             ),

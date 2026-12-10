@@ -222,8 +222,9 @@ void main() {
     }
     await tapText('Potvrdi');
     await enterQty('ČAJ', '207');
+    expect(find.text('Uneseno 3 od 33'), findsOneWidget);
     expect(
-      find.text('Uneseno 3 od 33 · ${fmtKm(404 * 250 + 30 * 350 + 7 * 300)}'),
+      find.text(fmtKm(404 * 250 + 30 * 350 + 7 * 300)),
       findsOneWidget,
     );
     expect(find.text('Još 30 za unijeti'), findsOneWidget);

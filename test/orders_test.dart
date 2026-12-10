@@ -198,7 +198,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
       expect(find.text('U toku (1)'), findsOneWidget);
-      expect(find.text('Gotove/storno (1)'), findsOneWidget);
+      expect(find.text('Gotove (1)'), findsOneWidget);
 
       await tapText(tester, 'Moja prodaja');
       expect(find.text('KOLA'), findsOneWidget);
@@ -226,7 +226,7 @@ void main() {
       expect(orders[1].isCancelled, isTrue);
       expect(orders[1].cancelReason, 'Pogrešno ukucano');
       expect(find.text('U toku (0)'), findsOneWidget);
-      expect(find.text('Gotove/storno (2)'), findsOneWidget);
+      expect(find.text('Gotove (2)'), findsOneWidget);
 
       await tapText(tester, 'Moja prodaja');
       expect(find.text('2'), findsOneWidget);

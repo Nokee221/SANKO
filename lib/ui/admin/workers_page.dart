@@ -542,22 +542,20 @@ class _WorkerDialogState extends State<_WorkerDialog> {
             SizedBox(
               width: double.infinity,
               child: SegmentedButton<WorkerRole>(
+                showSelectedIcon: false,
                 segments: [
                   const ButtonSegment(
                     value: WorkerRole.konobar,
                     label: Text('Konobar'),
-                    icon: Icon(Icons.room_service_outlined),
                   ),
                   const ButtonSegment(
                     value: WorkerRole.sank,
                     label: Text('Šank'),
-                    icon: Icon(Icons.local_bar_outlined),
                   ),
                   if (_kitchen)
                     const ButtonSegment(
                       value: WorkerRole.kuhar,
                       label: Text('Kuhar'),
-                      icon: Icon(Icons.restaurant_outlined),
                     ),
                 ],
                 selected: {_role},

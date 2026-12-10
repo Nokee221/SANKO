@@ -895,7 +895,7 @@ class _MojeNarudzbeScreenState extends State<MojeNarudzbeScreen> {
                   ),
                   ButtonSegment(
                     value: _MyTab.finished,
-                    label: Text('Gotove/storno (${finished.length})'),
+                    label: Text('Gotove (${finished.length})'),
                   ),
                   const ButtonSegment(
                     value: _MyTab.sales,

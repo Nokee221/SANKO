@@ -254,48 +254,72 @@ class _StanjeScreenState extends State<StanjeScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Uneseno ${lines.length - missing} od ${lines.length}'
-                            ' · ${fmtKm(obracun.sank)}',
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Uneseno ${lines.length - missing} od ${lines.length}',
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
                               fontFeatures: tabularFigures,
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          LinearProgressIndicator(
-                            value: lines.isEmpty
-                                ? 0
-                                : (lines.length - missing) / lines.length,
-                            color: ModeColors.stanje,
-                            backgroundColor: WaiterColors.raised,
-                            minHeight: 6,
-                            borderRadius: BorderRadius.circular(3),
+                        ),
+                        FilterChip(
+                          label: const Text('Samo neuneseno'),
+                          selected: _onlyMissing,
+                          showCheckmark: false,
+                          backgroundColor: WaiterColors.surface,
+                          selectedColor: ModeColors.stanje.withValues(
+                            alpha: 0.3,
                           ),
-                        ],
-                      ),
+                          side: BorderSide(
+                            color: _onlyMissing
+                                ? ModeColors.stanje
+                                : WaiterColors.line,
+                          ),
+                          shape: const StadiumBorder(),
+                          onSelected: (v) => setState(() => _onlyMissing = v),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 16),
-                    FilterChip(
-                      label: const Text('Samo neuneseno'),
-                      selected: _onlyMissing,
-                      showCheckmark: false,
-                      backgroundColor: WaiterColors.surface,
-                      selectedColor: ModeColors.stanje.withValues(alpha: 0.3),
-                      side: BorderSide(
-                        color: _onlyMissing
-                            ? ModeColors.stanje
-                            : WaiterColors.line,
-                      ),
-                      shape: const StadiumBorder(),
-                      onSelected: (v) => setState(() => _onlyMissing = v),
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(
+                      value: lines.isEmpty
+                          ? 0
+                          : (lines.length - missing) / lines.length,
+                      color: ModeColors.stanje,
+                      backgroundColor: WaiterColors.raised,
+                      minHeight: 6,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Šank po unesenom stanju',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: WaiterColors.muted,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          fmtKm(obracun.sank),
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: tabularFigures,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

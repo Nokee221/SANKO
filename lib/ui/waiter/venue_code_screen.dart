@@ -62,6 +62,9 @@ class _VenueCodeScreenState extends State<VenueCodeScreen> {
                         FilteringTextInputFormatter.allow(
                           RegExp('[a-zA-Z0-9]'),
                         ),
+                        TextInputFormatter.withFunction(
+                          (_, v) => v.copyWith(text: v.text.toUpperCase()),
+                        ),
                       ],
                       style: const TextStyle(
                         color: Colors.white,

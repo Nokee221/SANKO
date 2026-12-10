@@ -258,7 +258,7 @@ void main() {
         await tester.tap(find.byTooltip('Osvježi'));
         await settle(tester);
         expect(find.text('Uđi u smjenu 2'), findsOneWidget);
-        await tap(tester, 'Ja sam šef ove smjene: preuzmi od Amra');
+        await tap(tester, 'Preuzmi vođenje smjene (sada: Amra)');
         await tap(tester, 'Preuzmi');
         await settle(tester);
         expect(

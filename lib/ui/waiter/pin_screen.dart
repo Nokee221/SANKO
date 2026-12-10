@@ -190,7 +190,7 @@ class _PinScreenState extends State<PinScreen> {
                       style: TextButton.styleFrom(
                         foregroundColor: Colors.white54,
                       ),
-                      child: Text('Promijeni lokal (${sync.venueCode})'),
+                      child: const Text('Promijeni lokal'),
                     ),
                     // Isti uređaj koristi i gazda (npr. jedan računar na šanku).
                     if (PhoneRoleScope.maybeOf(context) case final roles?)
