@@ -87,11 +87,14 @@ class WorkersPage extends StatelessWidget {
           ],
         ),
         Expanded(
-          child: AdminLoader<(List<Worker>, bool)>(
-            load: (data) async =>
-                (await data.workers(), await data.multiWaiter()),
+          child: AdminLoader<(List<Worker>, bool, bool)>(
+            load: (data) async => (
+              await data.workers(),
+              await data.multiWaiter(),
+              await data.kitchenMode(),
+            ),
             builder: (context, loaded) {
-              final (workers, multiWaiter) = loaded;
+              final (workers, multiWaiter, kitchen) = loaded;
               if (workers.isEmpty) {
                 return const EmptyState(
                   text: 'Još nema radnika. Dodajte prvog i dajte mu PIN.',
@@ -144,7 +147,7 @@ class WorkersPage extends StatelessWidget {
                                     if (multiWaiter &&
                                         w.role == WorkerRole.konobar)
                                       _LeadChip(worker: w),
-                                    _RoleButton(worker: w),
+                                    _RoleButton(worker: w, kitchen: kitchen),
                                     _WorkerMenu(
                                       onPin: () => showDialog<void>(
                                         context: context,
@@ -307,9 +310,12 @@ class _LeadChip extends StatelessWidget {
 
 /// Uloga radnika; klik je mijenja.
 class _RoleButton extends StatelessWidget {
-  const _RoleButton({required this.worker});
+  const _RoleButton({required this.worker, this.kitchen = false});
 
   final Worker worker;
+
+  /// Lokal sa kuhinjom nudi i ulogu kuhar.
+  final bool kitchen;
 
   Future<void> _change(BuildContext context, WorkerRole role) async {
     if (role == worker.role) return;
@@ -336,11 +342,12 @@ class _RoleButton extends StatelessWidget {
       onSelected: (role) => _change(context, role),
       itemBuilder: (_) => [
         for (final role in WorkerRole.values)
-          CheckedPopupMenuItem(
-            value: role,
-            checked: role == worker.role,
-            child: Text(role.label),
-          ),
+          if (role != WorkerRole.kuhar || kitchen || worker.role == role)
+            CheckedPopupMenuItem(
+              value: role,
+              checked: role == worker.role,
+              child: Text(role.label),
+            ),
       ],
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -473,6 +480,18 @@ class _WorkerDialogState extends State<_WorkerDialog> {
   final _pin = TextEditingController();
   var _role = WorkerRole.konobar;
 
+  /// Lokal sa kuhinjom nudi i ulogu kuhar.
+  bool _kitchen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final kitchen = await AdminScope.of(context).kitchenMode();
+      if (mounted) setState(() => _kitchen = kitchen);
+    });
+  }
+
   @override
   void dispose() {
     _name.dispose();
@@ -523,29 +542,38 @@ class _WorkerDialogState extends State<_WorkerDialog> {
             SizedBox(
               width: double.infinity,
               child: SegmentedButton<WorkerRole>(
-                segments: const [
-                  ButtonSegment(
+                segments: [
+                  const ButtonSegment(
                     value: WorkerRole.konobar,
                     label: Text('Konobar'),
                     icon: Icon(Icons.room_service_outlined),
                   ),
-                  ButtonSegment(
+                  const ButtonSegment(
                     value: WorkerRole.sank,
                     label: Text('Šank'),
                     icon: Icon(Icons.local_bar_outlined),
                   ),
+                  if (_kitchen)
+                    const ButtonSegment(
+                      value: WorkerRole.kuhar,
+                      label: Text('Kuhar'),
+                      icon: Icon(Icons.restaurant_outlined),
+                    ),
                 ],
                 selected: {_role},
                 onSelectionChanged: (v) => setState(() => _role = v.single),
               ),
             ),
             const SizedBox(height: 6),
-            Text(
-              _role == WorkerRole.konobar
-                  ? 'Kuca narudžbe za stolom i vodi knjigu šanka.'
-                  : 'Na šanku prima narudžbe i označava ih kao gotove.',
-              style: const TextStyle(color: SankoColors.muted, fontSize: 13),
-            ),
+            Text(switch (_role) {
+              WorkerRole.konobar =>
+                'Kuca narudžbe za stolom i vodi knjigu šanka.',
+              WorkerRole.sank =>
+                'Na šanku prima narudžbe i označava ih kao gotove.',
+              WorkerRole.kuhar =>
+                'U kuhinji prima jela iz narudžbi i javlja konobaru kad su '
+                    'gotova. Pića i dalje idu na šank.',
+            }, style: const TextStyle(color: SankoColors.muted, fontSize: 13)),
           ],
         ),
       ),

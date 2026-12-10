@@ -19,15 +19,18 @@ const lateAfter = Duration(minutes: 5);
 const arrivedFor = Duration(seconds: 5);
 
 /// Telefon na šanku: narudžbe stižu same, najstarije gore. Tap otvara narudžbu,
-/// povlačenje udesno je označava kao gotovu.
+/// povlačenje udesno je označava kao gotovu. Sa [kitchen] je to ekran kuhinje:
+/// samo jela, i „Nema danas” za jela koja kuhinja danas nema.
 class SankScreen extends StatefulWidget {
   const SankScreen({
     super.key,
     required this.worker,
+    this.kitchen = false,
     this.pollEvery = const Duration(seconds: 4),
   });
 
   final Worker worker;
+  final bool kitchen;
   final Duration pollEvery;
 
   @override
@@ -91,7 +94,9 @@ class _SankScreenState extends State<SankScreen> {
           _shiftCheckedAt = now;
         }
       }
-      final all = await sync.orders(widget.worker, mine: false);
+      final all = widget.kitchen
+          ? await sync.kitchenOrders(widget.worker)
+          : await sync.orders(widget.worker, mine: false);
       if (!mounted) return;
       _checkCancelled(all);
       final start = _shiftStart;
@@ -196,14 +201,13 @@ class _SankScreenState extends State<SankScreen> {
   }
 
   Future<void> _complete(Order order) async {
-    final sync = SyncScope.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() {
       _completing.add(order.id);
       _doneHere.add(order.id);
     });
     try {
-      await sync.setOrderDone(widget.worker, order.id, done: true);
+      await _setDone(order, true);
       messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -255,15 +259,33 @@ class _SankScreenState extends State<SankScreen> {
     }
   }
 
-  Future<void> _undo(Order order) async {
+  Future<void> _setDone(Order order, bool done) {
     final sync = SyncScope.of(context);
+    return widget.kitchen
+        ? sync.setKitchenDone(widget.worker, order.id, done: done)
+        : sync.setOrderDone(widget.worker, order.id, done: done);
+  }
+
+  /// Kuhar označava jela koja danas nema; konobari ih tada ne mogu kucati.
+  Future<void> _soldOut() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _SoldOutSheet(worker: widget.worker),
+    );
+  }
+
+  Future<void> _undo(Order order) async {
     try {
-      await sync.setOrderDone(widget.worker, order.id, done: false);
+      await _setDone(order, false);
     } on SankoException catch (e) {
       if (mounted) await showError(context, e.message);
     }
     await _load();
   }
+
+  String get _place => widget.kitchen ? 'Kuhinja' : 'Šank';
 
   @override
   Widget build(BuildContext context) {
@@ -294,14 +316,30 @@ class _SankScreenState extends State<SankScreen> {
           name: widget.worker.name,
           children: [
             const SizedBox(height: 6),
-            Text(
-              _orders == null
-                  ? 'Šank · učitavam narudžbe'
-                  : orders.isEmpty
-                  ? 'Šank · nema narudžbi na čekanju'
-                  : 'Šank · ${orders.length} '
-                        '${plural(orders.length, 'narudžba čeka', 'narudžbe čekaju', 'narudžbi čeka')}',
-              style: const TextStyle(color: Colors.white70, fontSize: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _orders == null
+                        ? '$_place · učitavam narudžbe'
+                        : orders.isEmpty
+                        ? '$_place · nema narudžbi na čekanju'
+                        : '$_place · ${orders.length} '
+                              '${plural(orders.length, 'narudžba čeka', 'narudžbe čekaju', 'narudžbi čeka')}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 16),
+                  ),
+                ),
+                if (widget.kitchen)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white38),
+                    ),
+                    onPressed: _soldOut,
+                    icon: const Icon(Icons.block, size: 18),
+                    label: const Text('Nema danas'),
+                  ),
+              ],
             ),
           ],
         ),
@@ -324,15 +362,17 @@ class _SankScreenState extends State<SankScreen> {
                   )
                 : orders.isEmpty
                 ? ListView(
-                    children: const [
-                      SizedBox(height: 120),
+                    children: [
+                      const SizedBox(height: 120),
                       Icon(
-                        Icons.local_bar_outlined,
+                        widget.kitchen
+                            ? Icons.restaurant_outlined
+                            : Icons.local_bar_outlined,
                         size: 56,
                         color: WaiterColors.muted,
                       ),
-                      SizedBox(height: 12),
-                      Text(
+                      const SizedBox(height: 12),
+                      const Text(
                         'Nove narudžbe se pojave same.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
@@ -355,7 +395,10 @@ class _SankScreenState extends State<SankScreen> {
                           }),
                           onDone: () => _complete(o),
                           me: widget.worker.id,
-                          onClaim: (claim) => _claim(o, claim: claim),
+                          // Kuhinja ne preuzima narudžbe; to je za više šankera.
+                          onClaim: widget.kitchen
+                              ? null
+                              : (claim) => _claim(o, claim: claim),
                         ),
                       const Padding(
                         padding: EdgeInsets.only(top: 8),
@@ -520,8 +563,8 @@ class _OrderCard extends StatelessWidget {
   /// Prijavljeni šanker.
   final String me;
 
-  /// Preuzima (true) ili pušta (false) narudžbu.
-  final ValueChanged<bool> onClaim;
+  /// Preuzima (true) ili pušta (false) narudžbu; null kad se ne preuzima (kuhinja).
+  final ValueChanged<bool>? onClaim;
 
   /// Ko sprema narudžbu: dugme za preuzimanje, „Spremam ja” ili ime drugog šankera.
   Widget _claimRow() {
@@ -538,7 +581,7 @@ class _OrderCard extends StatelessWidget {
               fontWeight: FontWeight.w800,
             ),
           ),
-          onPressed: () => onClaim(true),
+          onPressed: () => onClaim!(true),
           icon: const Icon(Icons.pan_tool_alt_outlined, size: 20),
           label: const Text('Preuzimam'),
         ),
@@ -565,7 +608,7 @@ class _OrderCard extends StatelessWidget {
         ),
         if (mine)
           TextButton(
-            onPressed: () => onClaim(false),
+            onPressed: () => onClaim!(false),
             child: const Text('Pusti'),
           ),
       ],
@@ -659,8 +702,10 @@ class _OrderCard extends StatelessWidget {
                       color: WaiterColors.muted,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  _claimRow(),
+                  if (onClaim != null) ...[
+                    const SizedBox(height: 8),
+                    _claimRow(),
+                  ],
                   if (expanded) ...[
                     const Divider(height: 20),
                     for (final l in order.lines)
@@ -744,6 +789,131 @@ class _OrderCard extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// „Nema danas”: kuhar isključuje jela koja kuhinja danas ne može napraviti.
+class _SoldOutSheet extends StatefulWidget {
+  const _SoldOutSheet({required this.worker});
+
+  final Worker worker;
+
+  @override
+  State<_SoldOutSheet> createState() => _SoldOutSheetState();
+}
+
+class _SoldOutSheetState extends State<_SoldOutSheet> {
+  List<MenuItem>? _dishes;
+  Set<String> _soldOut = {};
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final (dishes, soldOut) = await SyncScope.of(
+        context,
+      ).kitchenDishes(widget.worker);
+      if (mounted) {
+        setState(() {
+          _dishes = dishes;
+          _soldOut = {...soldOut};
+          _error = null;
+        });
+      }
+    } on SankoException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _toggle(MenuItem dish, bool soldOut) async {
+    setState(() => soldOut ? _soldOut.add(dish.id) : _soldOut.remove(dish.id));
+    try {
+      await SyncScope.of(
+        context,
+      ).setSoldOut(widget.worker, dish.id, soldOut: soldOut);
+    } on SankoException catch (e) {
+      if (mounted) await showError(context, e.message);
+      await _load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dishes = _dishes;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
+              child: Text(
+                'Nema danas',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                'Isključeno jelo konobari danas ne mogu kucati. Sutra je opet u meniju.',
+                style: TextStyle(color: WaiterColors.muted, fontSize: 15),
+              ),
+            ),
+            if (_error != null)
+              Padding(padding: const EdgeInsets.all(20), child: Text(_error!))
+            else if (dishes == null)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (dishes.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('U meniju nema jela.'),
+              )
+            else
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final d in dishes)
+                      SwitchListTile(
+                        title: Text(
+                          d.name,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: _soldOut.contains(d.id)
+                                ? WaiterColors.muted
+                                : WaiterColors.text,
+                            decoration: _soldOut.contains(d.id)
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
+                        ),
+                        subtitle: Text(
+                          _soldOut.contains(d.id) ? 'Nema danas' : 'Ima',
+                        ),
+                        value: !_soldOut.contains(d.id),
+                        onChanged: (has) => _toggle(d, !has),
+                      ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 12),
+          ],
         ),
       ),
     );

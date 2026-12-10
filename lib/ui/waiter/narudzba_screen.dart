@@ -116,7 +116,9 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
         ..showSnackBar(
           SnackBar(
             content: Text(
-              left == 0
+              left == 0 && item.kind == ItemKind.jelo
+                  ? '${item.name}: kuhinja ovo jelo danas nema.'
+                  : left == 0
                   ? '${item.name}: nema na stanju.'
                   : '${item.name}: na stanju je još samo $left.',
             ),
@@ -353,7 +355,11 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
               image: item.imageId == null ? null : _images[item.imageId],
               color: ModeColors.narudzba,
               value: _countOf(item.id) == 0 ? null : '${_countOf(item.id)}',
-              note: _left[item.id] == 0 ? 'Nema na stanju' : fmtKm(item.price),
+              note: _left[item.id] != 0
+                  ? fmtKm(item.price)
+                  : item.kind == ItemKind.jelo
+                  ? 'Nema danas'
+                  : 'Nema na stanju',
               onTap: () => _add(item),
               onLongPress: () => _removeLast(item),
             ),
@@ -1149,6 +1155,15 @@ class _MyOrderCard extends StatelessWidget {
         ? (WaiterColors.muted, 'Stornirano')
         : order.isDone
         ? (ModeColors.ulaz, 'Gotovo')
+        // Lokal sa kuharom: jela i pića se spremaju posebno.
+        : order.hasKitchen && order.isKitchenDone
+        ? (ModeColors.ulaz, 'Jelo gotovo · piće čeka')
+        : order.hasKitchen && order.barDoneAt != null
+        ? (ModeColors.narudzba, 'Piće gotovo · jelo čeka')
+        : order.hasKitchen && !order.hasBarLines
+        ? (ModeColors.rashod, 'Čeka kuhinju')
+        : order.hasKitchen
+        ? (ModeColors.rashod, 'Čeka šank i kuhinju')
         : order.isClaimed
         ? (ModeColors.narudzba, 'Sprema ${order.claimedByName ?? ''}')
         : hasBar
@@ -1230,7 +1245,10 @@ class _MyOrderCard extends StatelessWidget {
               ],
             ),
             // Bez šankera konobar sam javlja da je narudžbu poslužio.
-            if (!hasBar && !order.isCancelled && !order.isDone)
+            if (!hasBar &&
+                !order.isCancelled &&
+                !order.isBarDone &&
+                order.hasBarLines)
               Padding(
                 padding: const EdgeInsets.only(right: 6, bottom: 6),
                 child: SizedBox(

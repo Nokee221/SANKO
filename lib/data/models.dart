@@ -61,13 +61,20 @@ class RecipeLine {
 /// Konobar kuca narudžbe i vodi knjigu šanka; šank samo prima narudžbe.
 enum WorkerRole {
   konobar('Konobar'),
-  sank('Šank');
+  sank('Šank'),
+
+  /// Lokal sa kuhinjom: kuhar vidi samo jela iz narudžbi.
+  kuhar('Kuhar');
 
   const WorkerRole(this.label);
 
   final String label;
 
-  static WorkerRole parse(Object? value) => value == 'sank' ? sank : konobar;
+  static WorkerRole parse(Object? value) => switch (value) {
+    'sank' => sank,
+    'kuhar' => kuhar,
+    _ => konobar,
+  };
 }
 
 class Worker {

@@ -78,7 +78,21 @@ abstract interface class WaiterBackend {
   Future<List<Order>> fetchOrders({required bool mine});
 
   /// Šank označava narudžbu kao gotovu, ili je vraća ako je povučena greškom.
+  /// U lokalu sa kuharom to završava samo pića; narudžba je gotova kad je gotova
+  /// i kuhinja.
   Future<void> setOrderDone(String orderId, {required bool done});
+
+  /// Kuhinja: narudžbe sa jelima koja još nisu gotova, najstarije prve; samo jela.
+  Future<List<Order>> fetchKitchenOrders();
+
+  /// Kuhinja označava jela narudžbe kao gotova, ili ih vraća.
+  Future<void> setKitchenDone(String orderId, {required bool done});
+
+  /// Jela koja kuhinja danas nema.
+  Future<Set<String>> fetchSoldOut();
+
+  /// Kuhar označava jelo sa „Nema danas” ili ga vraća.
+  Future<void> setSoldOut(String itemId, {required bool soldOut});
 
   /// Šanker preuzima narudžbu ([claim]) ili je pušta; vraća narudžbu kakva je sada.
   Future<Order> claimOrder(String orderId, {required bool claim});

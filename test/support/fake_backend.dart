@@ -49,8 +49,9 @@ class FakeKasa {
 /// Server u testovima: druga lokalna baza koja igra ulogu Supabasea.
 /// Jedan primjerak predstavlja vezu jednog telefona (jednu prijavu).
 class FakeBackend implements WaiterBackend {
-  FakeBackend(this.server, this.db, {List<Order>? orders})
-    : orders = orders ?? [];
+  FakeBackend(this.server, this.db, {List<Order>? orders, Set<String>? soldOut})
+    : orders = orders ?? [],
+      soldOut = soldOut ?? {};
 
   final Repository server;
   final Database db;
@@ -599,6 +600,9 @@ class FakeBackend implements WaiterBackend {
     final table = order.tableId == null
         ? null
         : (await server.tables()).firstWhere((t) => t.id == order.tableId);
+    final routed = (await server.workers()).any(
+      (w) => w.role == WorkerRole.kuhar,
+    );
     final placed = Order(
       id: order.id,
       number: orders.length + 1,
@@ -614,6 +618,8 @@ class FakeBackend implements WaiterBackend {
             price: items[l['item_id']]!.price,
             qty: l['qty'] as int,
             variant: l['variant'] as String? ?? '',
+            // Kao server: jelo ide u kuhinju kad lokal ima kuhara.
+            kitchen: routed && items[l['item_id']]!.kind == ItemKind.jelo,
           ),
       ],
     );
@@ -640,9 +646,16 @@ class FakeBackend implements WaiterBackend {
   Future<List<Order>> fetchOrders({required bool mine}) async {
     _requireNetwork();
     if (!mine) {
+      // Šank: samo ono što ide na šank.
       return [
         for (final o in orders)
-          if (!o.isDone && !o.isCancelled) o,
+          if (!o.isBarDone && !o.isCancelled && o.hasBarLines)
+            o.copyWith(
+              lines: [
+                for (final l in o.lines)
+                  if (!l.kitchen) l,
+              ],
+            ),
       ];
     }
     final name = (await server.workers())
@@ -679,7 +692,55 @@ class FakeBackend implements WaiterBackend {
     _requireNetwork();
     final i = orders.indexWhere((o) => o.id == orderId);
     final o = orders[i];
-    orders[i] = o.copyWith(doneAt: () => done ? DateTime.now() : null);
+    final now = DateTime.now();
+    orders[i] = o.copyWith(
+      barDoneAt: () => done ? now : null,
+      doneAt: () =>
+          done && (!o.hasKitchen || o.kitchenDoneAt != null) ? now : null,
+    );
+  }
+
+  /// Jela koja kuhinja danas nema; telefoni istog lokala dijele isti skup.
+  final Set<String> soldOut;
+
+  @override
+  Future<List<Order>> fetchKitchenOrders() async {
+    _requireNetwork();
+    return [
+      for (final o in orders)
+        if (!o.isKitchenDone && !o.isCancelled && o.hasKitchen)
+          o.copyWith(
+            lines: [
+              for (final l in o.lines)
+                if (l.kitchen) l,
+            ],
+          ),
+    ];
+  }
+
+  @override
+  Future<void> setKitchenDone(String orderId, {required bool done}) async {
+    _requireNetwork();
+    final i = orders.indexWhere((o) => o.id == orderId);
+    final o = orders[i];
+    final now = DateTime.now();
+    orders[i] = o.copyWith(
+      kitchenDoneAt: () => done ? now : null,
+      doneAt: () =>
+          done && (!o.hasBarLines || o.barDoneAt != null) ? now : null,
+    );
+  }
+
+  @override
+  Future<Set<String>> fetchSoldOut() async {
+    _requireNetwork();
+    return {...soldOut};
+  }
+
+  @override
+  Future<void> setSoldOut(String itemId, {required bool soldOut}) async {
+    _requireNetwork();
+    soldOut ? this.soldOut.add(itemId) : this.soldOut.remove(itemId);
   }
 
   @override

@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../data/errors.dart';
 import '../../data/models.dart';
 import '../../data/orders.dart';
+import '../common.dart';
 import '../format.dart';
 import '../theme.dart';
 import 'scope.dart';
@@ -249,9 +251,18 @@ class _HomeStatsState extends State<HomeStats> with WidgetsBindingObserver {
       _load();
     });
     // Šank završava narudžbe na svom uređaju; to se vidi u roku od nekoliko sekundi.
-    // Dok je drugi ekran preko početnog, provjera čeka.
+    // Dok je drugi ekran preko početnog, provjera čeka; osim kad konobar čeka
+    // jelo iz kuhinje, da mu se javi i dok kuca drugu narudžbu.
     _timer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) _load();
+      if (!mounted) return;
+      final waitingKitchen =
+          _orders?.any(
+            (o) => o.hasKitchen && !o.isKitchenDone && !o.isCancelled,
+          ) ??
+          false;
+      if (waitingKitchen || (ModalRoute.of(context)?.isCurrent ?? true)) {
+        _load();
+      }
     });
   }
 
@@ -283,10 +294,57 @@ class _HomeStatsState extends State<HomeStats> with WidgetsBindingObserver {
       final orders = await SyncScope.of(
         context,
       ).myShiftOrders(widget.worker, widget.shiftId);
-      if (mounted) setState(() => _orders = orders);
+      if (!mounted) return;
+      final before = {for (final o in _orders ?? const <Order>[]) o.id: o};
+      final ready = [
+        for (final o in orders)
+          if (before[o.id] case final b?
+              when o.hasKitchen &&
+                  o.isKitchenDone &&
+                  !b.isKitchenDone &&
+                  !o.isCancelled)
+            o,
+      ];
+      setState(() => _orders = orders);
+      if (ready.isNotEmpty) _kitchenReady(ready);
     } on SankoException {
       // Bez mreže ostaju zadnje brojke.
     }
+  }
+
+  /// Kuhinja je spremila jelo: konobar to čuje i vidi na bilo kom ekranu.
+  void _kitchenReady(List<Order> ready) {
+    unawaited(HapticFeedback.heavyImpact());
+    unawaited(SystemSound.play(SystemSoundType.alert));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 8),
+          backgroundColor: ModeColors.ulaz,
+          content: Row(
+            children: [
+              const Icon(Icons.restaurant, color: Colors.white),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  [
+                    for (final o in ready)
+                      'Jelo gotovo: ${o.title} · '
+                          '${o.lines.where((l) => l.kitchen).map((l) => '${l.qty}× ${l.label}').join(', ')}',
+                  ].join('\n'),
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
   }
 
   @override

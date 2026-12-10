@@ -64,12 +64,16 @@ class OrderLine {
     required this.price,
     required this.qty,
     this.variant = '',
+    this.kitchen = false,
   });
 
   final String itemId;
   final String name;
   final int price;
   final int qty;
+
+  /// Jelo koje sprema kuhinja (lokal sa kuharom); ostalo ide na šank.
+  final bool kitchen;
 
   /// Izbor uz stavku, npr. "Duža, Sa mlijekom"; prazno kad ga nema.
   final String variant;
@@ -85,6 +89,7 @@ class OrderLine {
     price: j['price'] as int,
     qty: j['qty'] as int,
     variant: j['variant'] as String? ?? '',
+    kitchen: j['kitchen'] as bool? ?? false,
   );
 }
 
@@ -99,6 +104,8 @@ class Order {
     this.tableName,
     this.note,
     this.doneAt,
+    this.barDoneAt,
+    this.kitchenDoneAt,
     this.claimedById,
     this.claimedByName,
     this.cancelledAt,
@@ -113,8 +120,24 @@ class Order {
   final String? tableName;
   final String? note;
   final DateTime createdAt;
+
+  /// Cijela narudžba je gotova (šank i kuhinja).
   final DateTime? doneAt;
+
+  /// Šank je završio pića; kuhinja jela. Narudžba bez jela za kuhinju je gotova
+  /// čim je šank završi.
+  final DateTime? barDoneAt;
+  final DateTime? kitchenDoneAt;
   final List<OrderLine> lines;
+
+  /// Ima jela koja sprema kuhinja.
+  bool get hasKitchen => lines.any((l) => l.kitchen);
+
+  /// Ima ono što sprema šank.
+  bool get hasBarLines => lines.any((l) => !l.kitchen);
+
+  bool get isBarDone => barDoneAt != null || isDone;
+  bool get isKitchenDone => kitchenDoneAt != null || isDone;
 
   /// Šanker koji je preuzeo narudžbu i sprema je; null dok je niko nije preuzeo.
   final String? claimedById;
@@ -130,6 +153,9 @@ class Order {
 
   Order copyWith({
     DateTime? Function()? doneAt,
+    DateTime? Function()? barDoneAt,
+    DateTime? Function()? kitchenDoneAt,
+    List<OrderLine>? lines,
     String? Function()? claimedById,
     String? Function()? claimedByName,
     DateTime? Function()? cancelledAt,
@@ -141,8 +167,10 @@ class Order {
     tableName: tableName,
     note: note,
     createdAt: createdAt,
-    lines: lines,
     doneAt: doneAt == null ? this.doneAt : doneAt(),
+    barDoneAt: barDoneAt == null ? this.barDoneAt : barDoneAt(),
+    kitchenDoneAt: kitchenDoneAt == null ? this.kitchenDoneAt : kitchenDoneAt(),
+    lines: lines ?? this.lines,
     claimedById: claimedById == null ? this.claimedById : claimedById(),
     claimedByName: claimedByName == null ? this.claimedByName : claimedByName(),
     cancelledAt: cancelledAt == null ? this.cancelledAt : cancelledAt(),
@@ -166,6 +194,8 @@ class Order {
     doneAt: j['done_at'] == null
         ? null
         : DateTime.parse(j['done_at'] as String).toLocal(),
+    barDoneAt: _time(j['bar_done_at']),
+    kitchenDoneAt: _time(j['kitchen_done_at']),
     claimedById: j['claimed_by'] as String?,
     claimedByName: j['claimed_by_name'] as String?,
     cancelledAt: j['cancelled_at'] == null
@@ -178,6 +208,9 @@ class Order {
     ],
   );
 }
+
+DateTime? _time(Object? v) =>
+    v == null ? null : DateTime.parse(v as String).toLocal();
 
 /// Stavka korpe: artikal sa izborom; ista kafa sa drugim izborom je druga stavka.
 class CartKey {

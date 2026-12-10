@@ -236,6 +236,19 @@ class WaiterSync extends ChangeNotifier {
   /// Koliko se čega još može naručiti, po artiklu; prvo se povuku narudžbe sa svih
   /// uređaja. Prazno kad ovaj uređaj ne vodi smjenu: tada se ne provjerava.
   Future<Map<String, int>> portionsLeft() async {
+    // Jelo koje kuhinja danas nema se ne može kucati, u oba načina rada.
+    Set<String> soldOut;
+    try {
+      soldOut = await _backend.fetchSoldOut();
+    } on OfflineException {
+      soldOut = const {};
+    } on SankoException {
+      soldOut = const {};
+    }
+    return {...await _portionsLeft(), for (final id in soldOut) id: 0};
+  }
+
+  Future<Map<String, int>> _portionsLeft() async {
     // Obračun: narudžbe ne diraju stanje, pa se ni ne provjerava.
     if (!await salesFromOrders()) return const {};
     final open = await _repo.openShift();
@@ -298,6 +311,46 @@ class WaiterSync extends ChangeNotifier {
     worker,
     'Nema interneta. Narudžba nije označena; pokušajte ponovo.',
     () => _backend.setOrderDone(orderId, done: done),
+  );
+
+  /// Kuhinja: jela koja čekaju.
+  Future<List<Order>> kitchenOrders(Worker worker) => _online(
+    worker,
+    'Nema interneta. Narudžbe se ne mogu učitati.',
+    _backend.fetchKitchenOrders,
+  );
+
+  Future<void> setKitchenDone(
+    Worker worker,
+    String orderId, {
+    required bool done,
+  }) => _online(
+    worker,
+    'Nema interneta. Narudžba nije označena; pokušajte ponovo.',
+    () => _backend.setKitchenDone(orderId, done: done),
+  );
+
+  /// Jela iz menija i koja od njih kuhinja danas nema.
+  Future<(List<MenuItem>, Set<String>)> kitchenDishes(Worker worker) =>
+      _online(worker, 'Nema interneta. Jela se ne mogu učitati.', () async {
+        final menu = await _backend.fetchMenu();
+        return (
+          [
+            for (final i in menu.items)
+              if (i.kind == ItemKind.jelo) i,
+          ],
+          await _backend.fetchSoldOut(),
+        );
+      });
+
+  Future<void> setSoldOut(
+    Worker worker,
+    String itemId, {
+    required bool soldOut,
+  }) => _online(
+    worker,
+    'Nema interneta. Jelo nije označeno; pokušajte ponovo.',
+    () => _backend.setSoldOut(itemId, soldOut: soldOut),
   );
 
   Future<Order> claimOrder(

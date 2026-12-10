@@ -37,8 +37,9 @@ Normativ: ĆEVAPI 10 = 250 g MESO + 1 kom LEPINJA + 50 g LUK. Prodano 14 ćevapa
 
 ## Koraci
 
-Stanje 09.12.: koraci 1 i 2 su urađeni (migracija `20261209000000_kuhinja.sql`, testovi u
-`test/kuhinja_test.dart`). Koraci 3 i 4 slijede.
+Stanje 10.12.: koraci 1, 2 i 3 su urađeni (migracije `20261209000000_kuhinja.sql` i
+`20261210000000_kuhar.sql`, testovi u `test/kuhinja_test.dart` i `test/kuhar_test.dart`).
+Korak 4 slijedi.
 
 1. **Baza i artikli:** nove vrste (jelo, namirnica), tabela normativa, jedinica „kom” za
    namirnice; gazda uređuje jela i normative u Artiklima.
@@ -59,6 +60,15 @@ Poslije svakog koraka: testovi, DEV skripta, upis za produkciju.
 4. Konobar: Nova narudžba → kartica „Kuhinja” → jelo → Naruči.
 5. Kraj smjene: na predaji piše „Kuhinja (kucana jela)” sa iznosom; ne upisuje se ručno.
    Gazda: Stanje → filter „Namirnice” pokazuje šta je ostalo poslije smjene.
+
+Kuhar (korak 3, DEV skripta `izdanja/dev/20_kuhar.sql`):
+
+6. Gazda: Radnici → Novi radnik → uloga „Kuhar” (vidi se samo uz uključenu kuhinju).
+7. Kuhar se prijavi PIN-om: vidi samo jela iz narudžbi; „Gotovo” javlja konobaru
+   („Jelo gotovo: Sto 2 · 2× ĆEVAPI”). „Nema danas” isključuje jelo do kraja dana.
+8. Šank tada vidi samo pića. Narudžba je gotova kad su gotovi i šank i kuhinja; u
+   „Moje narudžbe” piše npr. „Piće gotovo · jelo čeka”.
+9. Bez kuhara sve ide na šank kao prije.
 
 ## Pazi: Mire i stare verzije
 

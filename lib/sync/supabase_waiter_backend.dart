@@ -201,6 +201,32 @@ class SupabaseWaiterBackend implements WaiterBackend {
       );
 
   @override
+  Future<List<Order>> fetchKitchenOrders() => supabaseCall(() async {
+    return [
+      for (final r in await _rpc('kitchen_orders') as List)
+        Order.fromJson(r as Map<String, dynamic>),
+    ];
+  });
+
+  @override
+  Future<void> setKitchenDone(String orderId, {required bool done}) =>
+      _rpc('set_kitchen_done', {'p_order_id': orderId, 'p_done': done});
+
+  /// Baza bez skripte za kuhara nema „Nema danas”.
+  @override
+  Future<Set<String>> fetchSoldOut() async {
+    try {
+      return {for (final id in await _rpc('sold_out_items') as List) '$id'};
+    } on SankoException {
+      return const {};
+    }
+  }
+
+  @override
+  Future<void> setSoldOut(String itemId, {required bool soldOut}) =>
+      _rpc('set_sold_out', {'p_item_id': itemId, 'p_sold_out': soldOut});
+
+  @override
   Future<Order> claimOrder(String orderId, {required bool claim}) =>
       supabaseCall(() async {
         final row = await _client.rpc(

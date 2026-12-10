@@ -22,6 +22,10 @@ class WorkerHome extends StatelessWidget {
     // Bez narudžbi (računar) i konobar i šank vode samo obračun smjene.
     if (!WaiterOptions.ordersOf(context)) return WaiterGate(worker: worker);
     if (worker.role == WorkerRole.sank) return SankScreen(worker: worker);
+    // Kuhar vidi samo jela iz narudžbi.
+    if (worker.role == WorkerRole.kuhar) {
+      return SankScreen(worker: worker, kitchen: true);
+    }
     return Loader<Shift?>(
       load: (repo) => repo.openShift(),
       builder: (context, shift) {
