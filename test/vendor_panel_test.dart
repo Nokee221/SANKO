@@ -150,6 +150,17 @@ class FakeVendorApi extends VendorApi {
   }
 
   @override
+  Future<void> setKitchenMode(String venueId, bool on) async {
+    final i = venues.indexWhere((v) => v.id == venueId);
+    venues[i] = venues[i].withModes(
+      kasaMode: venues[i].kasaMode,
+      workMode: venues[i].workMode,
+      kitchenMode: on,
+    );
+    notifyListeners();
+  }
+
+  @override
   Future<void> setWorkMode(String venueId, WorkMode mode) async {
     final i = venues.indexWhere((v) => v.id == venueId);
     venues[i] = venues[i].withModes(

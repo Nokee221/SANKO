@@ -233,7 +233,7 @@ String _signed(int qty) => qty > 0 ? '+$qty' : '$qty';
 
 /// Primljena količina; točeno piće u litrima ("+4,2 l"), ostalo kao broj.
 String _signedQty(ObracunLine line, int qty) =>
-    line.kind == ItemKind.counter && line.unit == ItemUnit.ml
+    line.kind.usesUnit && line.unit == ItemUnit.ml
     ? '${qty > 0 ? '+' : ''}${fmtLiters(qty)}'
     : _signed(qty);
 
@@ -257,7 +257,8 @@ class UlazScreen extends StatelessWidget {
     int? current,
   ) async {
     final bottles = _inBottles(line, current);
-    final counter = line.kind == ItemKind.counter;
+    // Namirnica na komad se prima kao komadi pića.
+    final counter = line.kind.usesUnit && line.unit != ItemUnit.kom;
     final result = await showQtyPad(
       context,
       mode: bottles
@@ -331,7 +332,7 @@ class UlazScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Loader<_UlazData>(
       load: (repo) async => _UlazData(
-        (await repo.obracunForShift(shiftId)).lines,
+        (await repo.obracunForShift(shiftId, ingredients: true)).lines,
         await repo.draftReceipt(shiftId),
         await repo.lineImages(shiftId),
       ),
@@ -365,7 +366,7 @@ class UlazScreen extends StatelessWidget {
                       : null,
                   note: l.received != 0
                       ? 'ranije ${_signedQty(l, l.received)}'
-                      : l.kind != ItemKind.counter
+                      : !l.kind.usesUnit || l.unit == ItemUnit.kom
                       ? null
                       : l.unit == ItemUnit.g
                       ? 'u gramima'

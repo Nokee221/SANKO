@@ -446,6 +446,30 @@ class _VenueRow extends StatelessWidget {
     await guard(context, () => api.setKasaMode(venue.id, on));
   }
 
+  Future<void> _toggleKitchen(BuildContext context) async {
+    final api = VendorScope.of(context);
+    final on = !venue.kitchenMode;
+    final ok = await confirm(
+      context,
+      title: on
+          ? '${venue.name}: uključiti kuhinju?'
+          : '${venue.name}: isključiti kuhinju?',
+      action: on ? 'Uključi' : 'Isključi',
+      content: Text(
+        on
+            ? 'Gazda u Artiklima dodaje jela i namirnice, konobari kucaju jela, '
+                  'a iznos kuhinje se računa iz narudžbi.\n\n'
+                  'Prije uključivanja svi uređaji lokala (telefoni konobara i '
+                  'aplikacija gazde) moraju imati novu verziju; stara ne zna za '
+                  'jela i pala bi.'
+            : 'Jela nestaju iz menija konobara, a iznos kuhinje se opet upisuje '
+                  'ručno na kraju smjene. Jela i namirnice ostaju sačuvani.',
+      ),
+    );
+    if (!ok || !context.mounted) return;
+    await guard(context, () => api.setKitchenMode(venue.id, on));
+  }
+
   Future<void> _changeWorkMode(BuildContext context) async {
     final api = VendorScope.of(context);
     final mode = await showDialog<WorkMode>(
@@ -556,6 +580,7 @@ class _VenueRow extends StatelessWidget {
               ),
               'lock' => _lockNow(context),
               'kasa' => _toggleKasa(context),
+              'kitchen' => _toggleKitchen(context),
               'mode' => _changeWorkMode(context),
               'password' => showDialog<void>(
                 context: context,
@@ -597,6 +622,17 @@ class _VenueRow extends StatelessWidget {
                     : 'Isključeno: jedan konobar vodi smjenu',
                 trailing: IgnorePointer(
                   child: Switch(value: venue.kasaMode, onChanged: (_) {}),
+                ),
+              ),
+              _MenuRow(
+                value: 'kitchen',
+                icon: Icons.restaurant_outlined,
+                text: 'Kuhinja',
+                subtitle: venue.kitchenMode
+                    ? 'Uključeno: jela i namirnice po normativu'
+                    : 'Isključeno: iznos kuhinje se upisuje ručno',
+                trailing: IgnorePointer(
+                  child: Switch(value: venue.kitchenMode, onChanged: (_) {}),
                 ),
               ),
               const _MenuRow(

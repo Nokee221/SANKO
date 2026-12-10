@@ -47,7 +47,10 @@ abstract interface class AdminData implements Listenable {
 
   /// Artikal je već bio u nekoj smjeni; njegovo početno stanje se više ne može mijenjati.
   Future<bool> itemHasHistory(String id);
+
+  /// [id] je oznaka novog artikla, kad je pozivalac treba odmah (npr. za normativ jela).
   Future<void> addItem({
+    String? id,
     required String name,
     required ItemKind kind,
     required int price,
@@ -65,6 +68,15 @@ abstract interface class AdminData implements Listenable {
   Future<void> addItems(List<NewItem> items);
   Future<void> updateItem(Item item);
   Future<void> removeItem(String id);
+
+  /// Lokal ima kuhinju: gazda može dodavati jela i namirnice (uključuje prodavac).
+  Future<bool> kitchenMode();
+
+  /// Normativ jela [dishId]: koliko koje namirnice ide u jednu porciju.
+  Future<List<RecipeLine>> recipe(String dishId);
+
+  /// Zamjenjuje normativ jela; važi za jela kucana od sada.
+  Future<void> setRecipe(String dishId, List<RecipeLine> lines);
   Future<void> seedDemoItems();
 
   /// Zajednički katalog slika iz kojeg gazda bira sliku artikla.
@@ -93,6 +105,9 @@ abstract interface class AdminData implements Listenable {
   /// Narudžbe sa artiklom [itemId] kucane u vrijeme datih smjena, najstarije prve,
   /// zajedno sa storniranim. U svakoj narudžbi su samo stavke tog artikla.
   Future<List<Order>> itemOrders(List<Shift> shifts, String itemId);
+
+  /// Lokal sa kuhinjom: prodana jela po smjeni (id smjene), iz narudžbi bez storna.
+  Future<Map<String, List<KitchenSale>>> kitchenSales(List<Shift> shifts);
 
   /// Kasa način: konobari po smjeni (šef prvi) sa prodajom i predajom; samo
   /// smjene u kojima je bilo više konobara.
@@ -170,5 +185,15 @@ extension AddStock on AdminData {
     }
     // Artikal još nema zaključenu smjenu, npr. dodan je usred smjene u toku.
     await addOpeningStock(item.id, qty);
+  }
+}
+
+/// Normativ mora imati različite namirnice i količine veće od nule.
+void checkRecipe(List<RecipeLine> lines) {
+  if (lines.any((l) => l.qty <= 0)) {
+    throw SankoException('Količina namirnice mora biti veća od nule.');
+  }
+  if ({for (final l in lines) l.ingredientId}.length != lines.length) {
+    throw SankoException('Ista namirnica je dva puta u normativu.');
   }
 }

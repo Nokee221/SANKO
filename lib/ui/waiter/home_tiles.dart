@@ -232,25 +232,53 @@ class HomeStats extends StatefulWidget {
   State<HomeStats> createState() => _HomeStatsState();
 }
 
-class _HomeStatsState extends State<HomeStats> {
+class _HomeStatsState extends State<HomeStats> with WidgetsBindingObserver {
   List<Order>? _orders;
   Timer? _timer;
+  ValueNotifier<int>? _changed;
+  bool _loading = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
-    _timer = Timer.periodic(const Duration(seconds: 20), (_) => _load());
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Narudžba ili storno sa ovog telefona: odmah nove brojke.
+      _changed = SyncScope.of(context).ordersChanged..addListener(_load);
+      _load();
+    });
+    // Šank završava narudžbe na svom uređaju; to se vidi u roku od nekoliko sekundi.
+    // Dok je drugi ekran preko početnog, provjera čeka.
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) _load();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _changed?.removeListener(_load);
     _timer?.cancel();
     super.dispose();
   }
 
   Future<void> _load() async {
-    if (!mounted) return;
+    if (!mounted || _loading) return;
+    _loading = true;
+    try {
+      await _fetch();
+    } finally {
+      _loading = false;
+    }
+  }
+
+  Future<void> _fetch() async {
     try {
       final orders = await SyncScope.of(
         context,

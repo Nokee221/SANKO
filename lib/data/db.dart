@@ -28,6 +28,16 @@ const _tables = '''
     active INTEGER NOT NULL DEFAULT 1
   )''';
 
+// Normativ jela: koliko koje namirnice ide u jedno jelo. Telefon ga ne koristi
+// (namirnice skida server), ali lokalni admin u testovima ga uređuje.
+const _recipes = '''
+  CREATE TABLE recipe_lines (
+    dish_id TEXT NOT NULL REFERENCES items (id),
+    ingredient_id TEXT NOT NULL REFERENCES items (id),
+    qty INTEGER NOT NULL,
+    PRIMARY KEY (dish_id, ingredient_id)
+  )''';
+
 const _schema = [
   '''
   CREATE TABLE workers (
@@ -121,6 +131,7 @@ const _schema = [
   'CREATE TABLE images (id TEXT PRIMARY KEY, name TEXT NOT NULL, data BLOB NOT NULL)',
   _corrections,
   _tables,
+  _recipes,
 ];
 
 Future<void> createSchema(Database db) async {
@@ -131,7 +142,7 @@ Future<void> createSchema(Database db) async {
 
 Future<Database> openAppDatabase() async {
   final options = OpenDatabaseOptions(
-    version: 12,
+    version: 13,
     onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
     onCreate: (db, _) => createSchema(db),
     onUpgrade: (db, from, _) async {
@@ -217,6 +228,7 @@ Future<Database> openAppDatabase() async {
           'ALTER TABLE shift_lines ADD COLUMN sold_manual INTEGER NOT NULL DEFAULT 0',
         );
       }
+      if (from < 13) await db.execute(_recipes);
     },
   );
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {

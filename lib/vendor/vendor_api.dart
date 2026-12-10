@@ -51,6 +51,7 @@ class VendorVenue {
     required this.shifts30,
     this.kasaMode = false,
     this.workMode = WorkMode.obracun,
+    this.kitchenMode = false,
   });
 
   factory VendorVenue.fromJson(Map<String, dynamic> j) => VendorVenue(
@@ -85,26 +86,34 @@ class VendorVenue {
   final bool kasaMode;
 
   final WorkMode workMode;
+
+  /// Kuhinja: jela u meniju konobara i namirnice po normativu.
+  final bool kitchenMode;
+
   final DateTime? lastShiftAt;
 
   /// Broj smjena u zadnjih 30 dana; pokazuje koliko se aplikacija stvarno koristi.
   final int shifts30;
 
-  VendorVenue withModes({required bool kasaMode, required WorkMode workMode}) =>
-      VendorVenue(
-        id: id,
-        orgId: orgId,
-        orgName: orgName,
-        name: name,
-        code: code,
-        paidUntil: paidUntil,
-        ownerEmails: ownerEmails,
-        workers: workers,
-        lastShiftAt: lastShiftAt,
-        shifts30: shifts30,
-        kasaMode: kasaMode,
-        workMode: workMode,
-      );
+  VendorVenue withModes({
+    required bool kasaMode,
+    required WorkMode workMode,
+    bool? kitchenMode,
+  }) => VendorVenue(
+    id: id,
+    orgId: orgId,
+    orgName: orgName,
+    name: name,
+    code: code,
+    paidUntil: paidUntil,
+    ownerEmails: ownerEmails,
+    workers: workers,
+    lastShiftAt: lastShiftAt,
+    shifts30: shifts30,
+    kasaMode: kasaMode,
+    workMode: workMode,
+    kitchenMode: kitchenMode ?? this.kitchenMode,
+  );
 
   /// Dana do isteka; negativno kad je istekla.
   int daysLeft([DateTime? today]) =>
@@ -190,6 +199,9 @@ abstract class VendorApi extends ChangeNotifier {
   /// Uključuje ili isključuje lokalu više konobara u smjeni.
   Future<void> setKasaMode(String venueId, bool on);
 
+  /// Kuhinja lokala; ne dok lokal ima otvorenu smjenu.
+  Future<void> setKitchenMode(String venueId, bool on);
+
   /// Način rada lokala; ne dok lokal ima otvorenu smjenu.
   Future<void> setWorkMode(String venueId, WorkMode mode);
 
@@ -234,6 +246,14 @@ class SupabaseVendorApi extends VendorApi {
     } on PostgrestException {
       // Izbor načina rada tada javi da treba pokrenuti skriptu.
     }
+    // Baza bez skripte za kuhinju: nijedan lokal nema kuhinju.
+    var kitchen = const <String, dynamic>{};
+    try {
+      kitchen =
+          await _client.rpc('vendor_kitchen_modes') as Map<String, dynamic>;
+    } on PostgrestException {
+      // Prekidač tada javi da treba pokrenuti skriptu.
+    }
     return VendorOverview(
       monthlyPrice: r['monthly_price'] as int,
       venues: [
@@ -243,6 +263,7 @@ class SupabaseVendorApi extends VendorApi {
             workMode: modes[v['id']] == 'kasa'
                 ? WorkMode.kasa
                 : WorkMode.obracun,
+            kitchenMode: kitchen[v['id']] as bool? ?? false,
           ),
       ],
     );
@@ -385,6 +406,17 @@ class SupabaseVendorApi extends VendorApi {
     await _call(
       () => _client.rpc(
         'vendor_set_kasa_mode',
+        params: {'p_venue_id': venueId, 'p_on': on},
+      ),
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setKitchenMode(String venueId, bool on) async {
+    await _call(
+      () => _client.rpc(
+        'vendor_set_kitchen_mode',
         params: {'p_venue_id': venueId, 'p_on': on},
       ),
     );

@@ -27,6 +27,7 @@ provjera stanja na serveru) važi samo za lokal kojem ga superadmin uključi. Za
 | 13 | `migrations/20261208000000_ispravke_izvjestaja.sql` | ispravke iz izvještaja 07.12. (bug 1: narudžba bez otvorene smjene se ne prima u načinu kasa; bug 2: storno poslužene narudžbe samo šef). Vidi `POPRAVKE_nacin-rada.md` | da | da (`izdanja/dev/16_…`, 08.12.) | ne |
 | 14 | `migrations/20261208010000_ispravke_izvjestaja_2.sql` | ispravke iz izvještaja 07.12., drugi dio (bug 4: telefon pita vodi li još smjenu; bug 7: povratak u smjenu poslije „Završi moju smjenu”; bug 8: „Više konobara” se ne mijenja usred smjene) | da | da (`izdanja/dev/17_…`, 08.12.) | ne |
 | 15 | `migrations/20261208020000_ispravke_izvjestaja_3.sql` | ispravke iz izvještaja 07.12., treći dio (bug 14: broj narudžbe po danu smjene, ne kreće od 1 u ponoć; „Moje narudžbe” po smjeni i za staru aplikaciju; bug 11: šank saznaje za storno) | da | da (`izdanja/dev/18_…`, 08.12.) | ne |
+| 16 | `migrations/20261209000000_kuhinja.sql` | **grana `kuhinja`**: jela i namirnice, normativ (`recipe_lines`), prekidač kuhinje po lokalu (`venues.kitchen_mode`, uključuje prodavac), namirnice se skidaju po normativu, iznos kuhinje iz kucanih jela. Vidi `KUHINJA_PLAN.md` | da | čeka (`izdanja/dev/19_kuhinja.sql`) | ne |
 
 „Može ponovo: ne” znači da drugo pokretanje javlja grešku (npr. kolona već postoji). Zato prvo
 pokrenite provjeru ispod.
@@ -80,6 +81,10 @@ union all select '14 ispravke_izvjestaja_2',
   then 'da' else 'ne' end
 union all select '15 ispravke_izvjestaja_3',
   case when exists (select 1 from pg_proc where proname = 'bar_cancelled')
+  then 'da' else 'ne' end
+union all select '16 kuhinja',
+  case when exists (select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'venues' and column_name = 'kitchen_mode')
   then 'da' else 'ne' end;
 ```
 
@@ -129,7 +134,7 @@ narudžbi idu dalje (ne kreću opet od 1), a „Moje narudžbe” u a963945 poka
 početka smjene umjesto od ponoći. Šank i ostalo rade isto. Isprobati sa a963945 na DEV-u zajedno
 sa migracijom 13.
 
-Zbirni fajl sa svim migracijama 3–15 redom: `izdanja/produkcija_kasa.sql` (pravi se skriptom
+Zbirni fajl sa svim migracijama 3–16 redom: `izdanja/produkcija_kasa.sql` (pravi se skriptom
 ispod; `izdanja/` se ne šalje na GitHub).
 
 ```powershell

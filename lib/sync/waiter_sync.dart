@@ -66,6 +66,7 @@ class WaiterSync extends ChangeNotifier {
 
   @override
   void dispose() {
+    ordersChanged.dispose();
     _repo.removeListener(_schedulePush);
     _debounce?.cancel();
     _retry?.cancel();
@@ -208,6 +209,10 @@ class WaiterSync extends ChangeNotifier {
         return (menu, images);
       });
 
+  /// Raste kad ovaj telefon pošalje ili stornira narudžbu, da se početni ekran
+  /// osvježi odmah, bez čekanja na sljedeću provjeru.
+  final ordersChanged = ValueNotifier<int>(0);
+
   Future<Order> placeOrder(Worker worker, NewOrder order) async {
     final Order placed;
     try {
@@ -224,6 +229,7 @@ class WaiterSync extends ChangeNotifier {
     }
     // Prodano u STANJU se odmah računa i sa ove narudžbe, bez čekanja da se STANJE otvori.
     unawaited(_loadOrderedForOpenShift());
+    ordersChanged.value++;
     return placed;
   }
 
@@ -459,6 +465,7 @@ class WaiterSync extends ChangeNotifier {
       () => _backend.cancelOrder(orderId, reason),
     );
     await _loadOrderedForOpenShift();
+    ordersChanged.value++;
     return order;
   }
 
@@ -512,6 +519,37 @@ class WaiterSync extends ChangeNotifier {
       0,
       (sum, e) => sum + e.value * (prices[e.key] ?? 0),
     );
+  }
+
+  /// Lokal sa kuhinjom: kucana jela u smjeni (bez storna), po cijenama iz menija,
+  /// najprodavanije prvo. Null kad lokal nema jela u meniju ili nema mreže; tada
+  /// konobar upisuje kuhinju ručno (server ionako računa iznos iz narudžbi).
+  Future<List<KitchenSale>?> kitchenSales(String shiftId) async {
+    try {
+      final menu = await _backend.fetchMenu();
+      final dishes = {
+        for (final i in menu.items)
+          if (i.kind == ItemKind.jelo) i.id: i,
+      };
+      if (dishes.isEmpty) return null;
+      final ordered = await _backend.fetchShiftOrdered(shiftId);
+      return KitchenSale.merge([
+        [
+          for (final e in ordered.entries)
+            if (dishes[e.key] case final dish? when e.value > 0)
+              KitchenSale(
+                itemId: dish.id,
+                name: dish.name,
+                qty: e.value,
+                amount: e.value * dish.price,
+              ),
+        ],
+      ]);
+    } on OfflineException {
+      return null;
+    } on SankoException {
+      return null;
+    }
   }
 
   /// Preuzima slike artikala koje telefon još nema. Sa [refresh] ponovo preuzima

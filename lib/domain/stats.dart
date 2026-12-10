@@ -63,8 +63,13 @@ class StatLine {
   final ItemUnit unit;
 
   /// Nabavna vrijednost prodanog; null bez nabavne cijene.
-  int? get purchase =>
-      purchaseOf(consumed: consumed, kind: kind, portion: portion, cost: cost);
+  int? get purchase => purchaseOf(
+    consumed: consumed,
+    kind: kind,
+    portion: portion,
+    cost: cost,
+    unit: unit,
+  );
 }
 
 /// Koliko smjena istorije treba prije nego što se prosjek uzme kao mjerilo.

@@ -27,14 +27,29 @@ class _PredajaScreenState extends State<PredajaScreen> {
   /// Način rada obračun: šta je naručeno u smjeni, za poređenje sa prebrojanim.
   int? _ordered;
 
+  /// Lokal sa kuhinjom: iznos kuhinje iz kucanih jela; tada se ne upisuje ručno.
+  List<KitchenSale>? _dishes;
+
+  int? get _kitchenFromOrders =>
+      _dishes?.fold<int>(0, (sum, s) => sum + s.amount);
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final ordered = await SyncScope.of(context).orderedAmount(widget.shiftId);
-      if (mounted) setState(() => _ordered = ordered);
+      final sync = SyncScope.of(context);
+      final ordered = await sync.orderedAmount(widget.shiftId);
+      final dishes = await sync.kitchenSales(widget.shiftId);
+      if (mounted) {
+        setState(() {
+          _ordered = ordered;
+          _dishes = dishes;
+        });
+      }
     });
   }
+
+  int? get _kitchenAmount => _kitchenFromOrders ?? _amount(_kitchen);
 
   @override
   void dispose() {
@@ -50,7 +65,7 @@ class _PredajaScreenState extends State<PredajaScreen> {
 
   /// Predaja sa trenutno unesenim iznosima; null dok gotovina nije unesena ili neki iznos ne valja.
   Handover? get _handover {
-    final kitchen = _amount(_kitchen);
+    final kitchen = _kitchenAmount;
     final card = _amount(_card);
     final cash = _cash.text.trim().isEmpty ? null : _amount(_cash);
     if (kitchen == null || card == null || cash == null) return null;
@@ -182,7 +197,7 @@ class _PredajaScreenState extends State<PredajaScreen> {
       load: (repo) => repo.obracunForShift(widget.shiftId),
       builder: (context, obracun) {
         final handover = _handover;
-        final kitchen = _amount(_kitchen) ?? 0;
+        final kitchen = _kitchenAmount ?? 0;
         final total = obracun.sank + kitchen - obracun.expenses;
         // Rashod veći od prodaje: predaje se ništa (bug 20 iz izvještaja 07.12.).
         final overspent = total < 0;
@@ -267,8 +282,11 @@ class _PredajaScreenState extends State<PredajaScreen> {
                       _field(_cash, 'Gotovina', autofocus: true),
                       const SizedBox(height: 10),
                       _field(_card, 'Kartice', hint: '0,00'),
-                      const SizedBox(height: 10),
-                      _field(_kitchen, 'Kuhinja', hint: '0,00'),
+                      // Kuhinja iz narudžbi se ne upisuje; vidi se u zbiru ispod.
+                      if (_kitchenFromOrders == null) ...[
+                        const SizedBox(height: 10),
+                        _field(_kitchen, 'Kuhinja', hint: '0,00'),
+                      ],
                     ],
                   ),
                 ),
@@ -284,8 +302,39 @@ class _PredajaScreenState extends State<PredajaScreen> {
                       _Row(label: 'Šank po narudžbama', amount: ordered),
                     ],
                     const SizedBox(height: 6),
-                    if (kitchen != 0) ...[
-                      _Row(label: 'Kuhinja', amount: kitchen),
+                    if (kitchen != 0 || _kitchenFromOrders != null) ...[
+                      _Row(
+                        label: _kitchenFromOrders == null
+                            ? 'Kuhinja'
+                            : 'Kuhinja (kucana jela)',
+                        amount: kitchen,
+                      ),
+                      // Koja jela su prodana, sitno ispod iznosa.
+                      for (final d in _dishes ?? const <KitchenSale>[])
+                        Padding(
+                          padding: const EdgeInsets.only(left: 12, top: 2),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${d.qty}× ${d.name}',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: WaiterColors.muted,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                fmtKm(d.amount),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: WaiterColors.muted,
+                                  fontFeatures: tabularFigures,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       const SizedBox(height: 6),
                     ],
                     _Row(label: 'Rashod', amount: -obracun.expenses),

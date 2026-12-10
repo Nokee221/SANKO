@@ -193,6 +193,7 @@ class Repository extends ChangeNotifier implements AdminData {
 
   @override
   Future<void> addItem({
+    String? id,
     required String name,
     required ItemKind kind,
     required int price,
@@ -216,10 +217,10 @@ class Repository extends ChangeNotifier implements AdminData {
       final next = await txn.rawQuery(
         'SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM items',
       );
-      final id = _uuid.v4();
+      final newId = id ?? _uuid.v4();
       final sortOrder = next.first['n'] as int;
       await txn.insert('items', {
-        'id': id,
+        'id': newId,
         'name': name.trim(),
         'kind': kind.name,
         'price': price,
@@ -236,10 +237,10 @@ class Repository extends ChangeNotifier implements AdminData {
       });
       // Artikal dodan usred smjene ulazi odmah u nju, da ga konobar može primiti i prebrojati.
       final open = await txn.query('shifts', where: 'closed_at IS NULL');
-      if (open.isNotEmpty) {
+      if (open.isNotEmpty && kind != ItemKind.jelo) {
         await txn.insert('shift_lines', {
           'shift_id': open.first['id'],
-          'item_id': id,
+          'item_id': newId,
           'item_name': name.trim(),
           'kind': kind.name,
           'price': price,
@@ -295,6 +296,49 @@ class Repository extends ChangeNotifier implements AdminData {
         [item.cost, item.id],
       );
     }
+    notifyListeners();
+  }
+
+  /// Lokalna baza (testovi) uvijek dozvoljava kuhinju; na serveru je uključuje prodavac.
+  @override
+  Future<bool> kitchenMode() async => true;
+
+  @override
+  Future<List<RecipeLine>> recipe(String dishId) async {
+    final rows = await _db.rawQuery(
+      '''
+      SELECT r.ingredient_id, r.qty FROM recipe_lines r
+      JOIN items i ON i.id = r.ingredient_id
+      WHERE r.dish_id = ? ORDER BY i.sort_order, i.name
+      ''',
+      [dishId],
+    );
+    return [
+      for (final r in rows)
+        RecipeLine(
+          ingredientId: r['ingredient_id'] as String,
+          qty: r['qty'] as int,
+        ),
+    ];
+  }
+
+  @override
+  Future<void> setRecipe(String dishId, List<RecipeLine> lines) async {
+    checkRecipe(lines);
+    await _db.transaction((txn) async {
+      await txn.delete(
+        'recipe_lines',
+        where: 'dish_id = ?',
+        whereArgs: [dishId],
+      );
+      for (final l in lines) {
+        await txn.insert('recipe_lines', {
+          'dish_id': dishId,
+          'ingredient_id': l.ingredientId,
+          'qty': l.qty,
+        });
+      }
+    });
     notifyListeners();
   }
 
@@ -366,7 +410,7 @@ class Repository extends ChangeNotifier implements AdminData {
              ORDER BY s.opened_at DESC LIMIT 1),
             i.initial_qty)
         FROM items i
-        WHERE i.active = 1
+        WHERE i.active = 1 AND i.kind <> 'jelo'
         ''',
         [id],
       );
@@ -569,8 +613,10 @@ class Repository extends ChangeNotifier implements AdminData {
         whereArgs: [shiftId],
       );
       if (shift.single['closed_at'] != null) return;
+      // Namirnice se ne broje; ostatak im računa server po normativu.
       final missing = await txn.rawQuery(
-        'SELECT COUNT(*) AS n FROM shift_lines WHERE shift_id = ? AND closing_qty IS NULL',
+        'SELECT COUNT(*) AS n FROM shift_lines WHERE shift_id = ? '
+        "AND closing_qty IS NULL AND kind <> 'namirnica'",
         [shiftId],
       );
       if ((missing.first['n'] as int) > 0) {
@@ -888,6 +934,12 @@ class Repository extends ChangeNotifier implements AdminData {
   Future<List<Order>> itemOrders(List<Shift> shifts, String itemId) async =>
       const [];
 
+  /// Lokalna baza nema narudžbi.
+  @override
+  Future<Map<String, List<KitchenSale>>> kitchenSales(
+    List<Shift> shifts,
+  ) async => const {};
+
   @override
   Future<List<ShiftCorrection>> corrections(List<String> shiftIds) async {
     if (shiftIds.isEmpty) return const [];
@@ -956,7 +1008,7 @@ class Repository extends ChangeNotifier implements AdminData {
            WHERE rl.item_id = i.id AND s.closed_at IS NULL AND r.closed_at IS NOT NULL),
           0) AS stock
       FROM items i
-      WHERE i.active = 1 AND i.kind = 'stock'
+      WHERE i.active = 1 AND i.kind IN ('stock', 'namirnica')
       ORDER BY i.sort_order
     ''');
     return [
@@ -984,7 +1036,7 @@ class Repository extends ChangeNotifier implements AdminData {
            ORDER BY s.closed_at DESC LIMIT 1),
           i.initial_qty) AS qty
       FROM items i
-      WHERE i.active = 1
+      WHERE i.active = 1 AND i.kind <> 'jelo'
       ORDER BY i.sort_order, i.name
     ''');
     return PreviousStock(
@@ -1175,15 +1227,19 @@ class Repository extends ChangeNotifier implements AdminData {
 
   /// U primljeno ulaze samo zaključeni ulazi.
   @override
-  Future<Obracun> obracunForShift(String shiftId) async {
+  /// Namirnice nisu u obračunu; [ingredients] ih uključuje (ULAZ ih prima).
+  Future<Obracun> obracunForShift(
+    String shiftId, {
+    bool ingredients = false,
+  }) async {
     final rows = await _db.rawQuery(
       '''
       SELECT l.*, $_receivedSql AS received
       FROM shift_lines l
-      WHERE l.shift_id = ?
+      WHERE l.shift_id = ? AND (? OR l.kind <> 'namirnica')
       ORDER BY l.sort_order, l.item_name
       ''',
-      [shiftId],
+      [shiftId, ingredients ? 1 : 0],
     );
     final spent = await _db.rawQuery(
       'SELECT COALESCE(SUM(amount), 0) AS n FROM expenses WHERE shift_id = ?',

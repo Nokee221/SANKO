@@ -271,6 +271,7 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
 
   @override
   Future<void> addItem({
+    String? id,
     required String name,
     required ItemKind kind,
     required int price,
@@ -286,6 +287,7 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
     if (name.trim().isEmpty) throw SankoException('Unesite naziv artikla.');
     return _write(
       () => _client.from('items').insert({
+        'id': ?id,
         'venue_id': venueId,
         'name': name.trim(),
         'kind': kind.name,
@@ -354,6 +356,52 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
   }
 
   @override
+  Future<bool> kitchenMode() async {
+    // Starija baza nema kolonu; tada lokal nema kuhinju.
+    try {
+      final row = await _call(
+        () => _client.from('venues').select().eq('id', venueId).single(),
+      );
+      return row['kitchen_mode'] as bool? ?? false;
+    } on SankoException {
+      return false;
+    }
+  }
+
+  @override
+  Future<List<RecipeLine>> recipe(String dishId) => _call(() async {
+    final rows = await _client
+        .from('recipe_lines')
+        .select('ingredient_id, qty')
+        .eq('dish_id', dishId);
+    return [
+      for (final r in rows)
+        RecipeLine(
+          ingredientId: r['ingredient_id'] as String,
+          qty: r['qty'] as int,
+        ),
+    ];
+  });
+
+  @override
+  Future<void> setRecipe(String dishId, List<RecipeLine> lines) {
+    checkRecipe(lines);
+    return _write(() async {
+      await _client.from('recipe_lines').delete().eq('dish_id', dishId);
+      if (lines.isEmpty) return;
+      await _client.from('recipe_lines').insert([
+        for (final l in lines)
+          {
+            'dish_id': dishId,
+            'ingredient_id': l.ingredientId,
+            'venue_id': venueId,
+            'qty': l.qty,
+          },
+      ]);
+    });
+  }
+
+  @override
   Future<void> removeItem(String id) => _write(
     () => _client.from('items').update({'active': false}).eq('id', id),
   );
@@ -393,6 +441,8 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
         .from('shift_lines')
         .select()
         .eq('shift_id', shiftId)
+        // Namirnice nisu u obračunu; njihova zaliha je na stranici Stanje.
+        .neq('kind', 'namirnica')
         .order('sort_order', ascending: true)
         .order('item_name', ascending: true);
     final receiptsQuery = _client
@@ -721,6 +771,56 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
   }
 
   @override
+  Future<Map<String, List<KitchenSale>>> kitchenSales(
+    List<Shift> shifts,
+  ) async {
+    if (shifts.isEmpty) return const {};
+    final dishes = {
+      for (final i in await items())
+        if (i.kind == ItemKind.jelo) i.id,
+    };
+    if (dishes.isEmpty) return const {};
+    final from = shifts
+        .map((s) => s.openedAt)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    final to = shifts.any((s) => s.closedAt == null)
+        ? DateTime.now()
+        : shifts.map((s) => s.closedAt!).reduce((a, b) => a.isAfter(b) ? a : b);
+    final rows = await _call(
+      () => _client
+          .from('orders')
+          .select(
+            'created_at, cancelled_at, '
+            'lines:order_lines!inner(item_id, name:item_name, price, qty)',
+          )
+          .eq('venue_id', venueId)
+          .inFilter('lines.item_id', dishes.toList())
+          .gte('created_at', from.toUtc().toIso8601String())
+          .lte('created_at', to.toUtc().toIso8601String()),
+    );
+    final result = <String, List<KitchenSale>>{};
+    for (final s in shifts) {
+      final lines = [
+        for (final r in rows)
+          if (r['cancelled_at'] == null)
+            if (DateTime.parse(r['created_at'] as String) case final at
+                when !at.isBefore(s.openedAt) &&
+                    (s.closedAt == null || !at.isAfter(s.closedAt!)))
+              for (final l in r['lines'] as List)
+                KitchenSale(
+                  itemId: l['item_id'] as String,
+                  name: l['name'] as String,
+                  qty: (l['qty'] as num).toInt(),
+                  amount:
+                      (l['qty'] as num).toInt() * (l['price'] as num).toInt(),
+                ),
+      ];
+      if (lines.isNotEmpty) result[s.id] = KitchenSale.merge([lines]);
+    }
+    return result;
+  }
+
+  @override
   Future<void> addOpeningStock(String itemId, int qty) => _write(() async {
     await _client.rpc(
       'admin_add_opening_stock',
@@ -769,18 +869,20 @@ class SupabaseAdminData extends ChangeNotifier implements AdminData {
     return PreviousStock(
       shift: shift,
       rows: [
+        // Jelo nema zalihu: pravi se od namirnica kad se proda.
         for (final i in await items())
-          StockRow(
-            itemId: i.id,
-            name: i.name,
-            kind: i.kind,
-            qty: closing[i.id] ?? i.initialQty,
-            portion: i.portion,
-            imageId: i.imageId,
-            unit: i.unit,
-            price: i.price,
-            cost: i.cost,
-          ),
+          if (i.kind != ItemKind.jelo)
+            StockRow(
+              itemId: i.id,
+              name: i.name,
+              kind: i.kind,
+              qty: closing[i.id] ?? i.initialQty,
+              portion: i.portion,
+              imageId: i.imageId,
+              unit: i.unit,
+              price: i.price,
+              cost: i.cost,
+            ),
       ],
     );
   });

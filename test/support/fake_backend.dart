@@ -544,14 +544,16 @@ class FakeBackend implements WaiterBackend {
     _requireNetwork();
     return Menu(
       items: [
+        // Kao server: namirnice se ne prodaju.
         for (final i in await server.items())
-          MenuItem(
-            id: i.id,
-            name: i.name,
-            price: i.price,
-            kind: i.kind,
-            imageId: i.imageId,
-          ),
+          if (i.kind != ItemKind.namirnica)
+            MenuItem(
+              id: i.id,
+              name: i.name,
+              price: i.price,
+              kind: i.kind,
+              imageId: i.imageId,
+            ),
       ],
       tables: await server.tables(),
     );

@@ -18,7 +18,7 @@ class _StanjeData {
   final Map<String, StockForecast> forecasts;
 }
 
-enum _Filter { all, low, pieces, counter }
+enum _Filter { all, low, pieces, counter, kitchen }
 
 /// Koliko je čega ostalo nakon zadnje zaključene smjene, sa pretragom, filterom
 /// za nisku zalihu i trakom koja pokazuje za koliko dana je roba dovoljna.
@@ -96,8 +96,9 @@ class _StanjePageState extends State<StanjePage> {
                       switch (_filter) {
                         _Filter.all => true,
                         _Filter.low => _isLow(r, d.forecasts),
-                        _Filter.pieces => r.kind != ItemKind.counter,
+                        _Filter.pieces => r.kind == ItemKind.stock,
                         _Filter.counter => r.kind == ItemKind.counter,
+                        _Filter.kitchen => r.kind == ItemKind.namirnica,
                       })
                     r,
               ];
@@ -123,7 +124,12 @@ class _StanjePageState extends State<StanjePage> {
                             ),
                           ),
                           const SizedBox(height: 12),
-                          _Totals(rows: stock.rows),
+                          _Totals(
+                            rows: [
+                              for (final r in stock.rows)
+                                if (r.kind.isBar) r,
+                            ],
+                          ),
                           const SizedBox(height: 16),
                           TextField(
                             controller: _search,
@@ -155,6 +161,10 @@ class _StanjePageState extends State<StanjePage> {
                                   ),
                                   _chip(_Filter.pieces, 'Na komad'),
                                   _chip(_Filter.counter, 'Kafa i točeno'),
+                                  if (stock.rows.any(
+                                    (r) => r.kind == ItemKind.namirnica,
+                                  ))
+                                    _chip(_Filter.kitchen, 'Namirnice'),
                                 ])
                                   Padding(
                                     padding: const EdgeInsets.only(right: 8),
@@ -164,46 +174,48 @@ class _StanjePageState extends State<StanjePage> {
                             ),
                           ),
                           const SizedBox(height: 12),
-                          Card(
-                            // Široko: kolone za stanje, nabavnu, prodajnu i zaradu.
-                            // Usko (telefon): naziv, traka zalihe i količina;
-                            // vrijednosti na dodir reda.
-                            child: rows.isEmpty
-                                ? const Padding(
-                                    padding: EdgeInsets.all(24),
-                                    child: Text(
-                                      'Nijedan artikal ne odgovara.',
-                                      style: TextStyle(
-                                        color: SankoColors.muted,
-                                      ),
-                                    ),
-                                  )
-                                : LayoutBuilder(
-                                    builder: (context, constraints) {
-                                      final wide = constraints.maxWidth >= 680;
-                                      return Column(
-                                        children: [
-                                          if (wide) ...[
-                                            const _TableHeader(),
-                                            const Divider(),
-                                          ],
-                                          for (final (i, r)
-                                              in rows.indexed) ...[
-                                            if (i > 0) const Divider(),
-                                            wide
-                                                ? _TableRow(row: r)
-                                                : _Row(
-                                                    row: r,
-                                                    forecast:
-                                                        d.forecasts[r.itemId],
-                                                    low: _isLow(r, d.forecasts),
-                                                  ),
-                                          ],
-                                        ],
-                                      );
-                                    },
+                          if (rows.isEmpty)
+                            const Card(
+                              child: Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text(
+                                  'Nijedan artikal ne odgovara.',
+                                  style: TextStyle(color: SankoColors.muted),
+                                ),
+                              ),
+                            ),
+                          // Piće šanka i namirnice kuhinje su odvojeni: namirnice
+                          // se ne prodaju, pa za njih važi samo vrijednost robe.
+                          ...() {
+                            final bar = [
+                              for (final r in rows)
+                                if (r.kind.isBar) r,
+                            ];
+                            final kitchen = [
+                              for (final r in rows)
+                                if (r.kind == ItemKind.namirnica) r,
+                            ];
+                            final both = bar.isNotEmpty && kitchen.isNotEmpty;
+                            return [
+                              if (bar.isNotEmpty) ...[
+                                if (both)
+                                  const _SectionTitle(
+                                    icon: Icons.local_bar_outlined,
+                                    title: 'Šank',
                                   ),
-                          ),
+                                _table(bar, d),
+                              ],
+                              if (kitchen.isNotEmpty) ...[
+                                if (bar.isNotEmpty) const SizedBox(height: 20),
+                                _SectionTitle(
+                                  icon: Icons.restaurant_outlined,
+                                  title: 'Kuhinja · namirnice',
+                                  trailing: _kitchenValue(stock.rows),
+                                ),
+                                _table(kitchen, d),
+                              ],
+                            ];
+                          }(),
                         ],
                       ),
                     ),
@@ -214,6 +226,43 @@ class _StanjePageState extends State<StanjePage> {
           ),
         ),
       ],
+    );
+  }
+
+  /// Vrijednost svih namirnica po nabavnoj cijeni.
+  String _kitchenValue(List<StockRow> rows) {
+    final kitchen = rows.where((r) => r.kind == ItemKind.namirnica);
+    final value = kitchen.fold(0, (sum, r) => sum + (r.costValue ?? 0));
+    final missing = kitchen.any((r) => r.cost == null && r.qty > 0);
+    return 'Roba u kuhinji: ${fmtKm(value)}'
+        '${missing ? ' (neke namirnice nemaju nabavnu cijenu)' : ''}';
+  }
+
+  /// Tabela jedne grupe. Široko: kolone za stanje i vrijednosti; usko (telefon):
+  /// naziv, traka zalihe i količina, a vrijednosti na dodir reda.
+  Widget _table(List<StockRow> rows, _StanjeData d) {
+    final kitchen = rows.first.kind == ItemKind.namirnica;
+    return Card(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 680;
+          return Column(
+            children: [
+              if (wide) ...[_TableHeader(kitchen: kitchen), const Divider()],
+              for (final (i, r) in rows.indexed) ...[
+                if (i > 0) const Divider(),
+                wide
+                    ? _TableRow(row: r)
+                    : _Row(
+                        row: r,
+                        forecast: d.forecasts[r.itemId],
+                        low: _isLow(r, d.forecasts),
+                      ),
+              ],
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -250,9 +299,57 @@ class _StanjePageState extends State<StanjePage> {
 const _qtyWidth = 120.0;
 const _moneyWidth = 140.0;
 
-/// Nazivi kolona tabele stanja.
+/// Naslov grupe na stranici: Šank ili Kuhinja, sa zbirom desno.
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({required this.icon, required this.title, this.trailing});
+
+  final IconData icon;
+  final String title;
+  final String? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 10,
+        runSpacing: 4,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20, color: SankoColors.muted),
+              const SizedBox(width: 8),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          if (trailing != null)
+            Text(
+              trailing!,
+              style: const TextStyle(
+                color: SankoColors.muted,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Nazivi kolona tabele stanja; namirnice nemaju prodajnu cijenu ni zaradu.
 class _TableHeader extends StatelessWidget {
-  const _TableHeader();
+  const _TableHeader({this.kitchen = false});
+
+  final bool kitchen;
 
   @override
   Widget build(BuildContext context) {
@@ -269,11 +366,17 @@ class _TableHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
       child: Row(
         children: [
-          const Expanded(child: Text('Artikal', style: style)),
+          Expanded(
+            child: Text(kitchen ? 'Namirnica' : 'Artikal', style: style),
+          ),
           cell('Na stanju', _qtyWidth),
-          cell('Nabavna', _moneyWidth),
-          cell('Prodajna', _moneyWidth),
-          cell('Zarada', _moneyWidth),
+          if (kitchen)
+            cell('Vrijednost robe', _moneyWidth * 3)
+          else ...[
+            cell('Nabavna', _moneyWidth),
+            cell('Prodajna', _moneyWidth),
+            cell('Zarada', _moneyWidth),
+          ],
         ],
       ),
     );
@@ -288,7 +391,7 @@ class _TableRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final perPortion = row.kind == ItemKind.counter;
+    final perPortion = row.kind.usesUnit;
     final costValue = row.costValue;
     final profit = row.profit;
     const muted = TextStyle(color: SankoColors.muted, fontSize: 13);
@@ -347,9 +450,19 @@ class _TableRow extends StatelessWidget {
               ],
             ),
           ),
-          money(costValue),
-          money(row.saleValue),
-          money(profit, color: SankoColors.profit, bold: true),
+          if (row.kind == ItemKind.namirnica)
+            SizedBox(
+              width: _moneyWidth * 3,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: money(costValue, bold: true),
+              ),
+            )
+          else ...[
+            money(costValue),
+            money(row.saleValue),
+            money(profit, color: SankoColors.profit, bold: true),
+          ],
         ],
       ),
     );
@@ -371,7 +484,7 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Kafa i točeno piće: zaliha u gramima ili litrima i koliko je to porcija.
-    final perPortion = row.kind == ItemKind.counter;
+    final perPortion = row.kind.usesUnit;
     final error = Theme.of(context).colorScheme.error;
     const small = TextStyle(color: SankoColors.muted, fontSize: 13);
     final days = forecast?.daysLeft;
@@ -481,7 +594,7 @@ class _RowDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final perPortion = row.kind == ItemKind.counter;
+    final perPortion = row.kind.usesUnit;
     Widget line(String label, String value, {Color? color}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -524,12 +637,15 @@ class _RowDetails extends StatelessWidget {
             ),
             const Divider(),
             line(
-              'Nabavna vrijednost',
+              row.kind == ItemKind.namirnica
+                  ? 'Vrijednost robe'
+                  : 'Nabavna vrijednost',
               row.costValue == null ? 'nije upisana' : fmtKm(row.costValue!),
               color: row.costValue == null ? SankoColors.warnText : null,
             ),
-            line('Prodajna vrijednost', fmtKm(row.saleValue)),
-            if (row.profit != null)
+            if (row.kind != ItemKind.namirnica)
+              line('Prodajna vrijednost', fmtKm(row.saleValue)),
+            if (row.profit != null && row.kind != ItemKind.namirnica)
               line(
                 'Zarada kad se proda',
                 fmtKm(row.profit!),

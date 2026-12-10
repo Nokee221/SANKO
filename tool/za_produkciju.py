@@ -23,6 +23,7 @@ PENDING = [
     "20261208000000_ispravke_izvjestaja.sql",
     "20261208010000_ispravke_izvjestaja_2.sql",
     "20261208020000_ispravke_izvjestaja_3.sql",
+    "20261209000000_kuhinja.sql",
 ]
 
 

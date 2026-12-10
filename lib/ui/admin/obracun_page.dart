@@ -28,6 +28,7 @@ class _DayData {
     this.stock,
     this.cancelled,
     this.workers,
+    this.kitchen,
   );
 
   final List<Shift> shifts;
@@ -49,6 +50,13 @@ class _DayData {
 
   /// Kasa način: konobari po smjeni, samo za smjene sa više konobara.
   final Map<String, List<ShiftWorker>> workers;
+
+  /// Lokal sa kuhinjom: prodana jela po smjeni.
+  final Map<String, List<KitchenSale>> kitchen;
+
+  /// Iznos kucanih jela u smjeni.
+  int kitchenOf(String shiftId) =>
+      (kitchen[shiftId] ?? const []).fold(0, (sum, s) => sum + s.amount);
 }
 
 /// Obračun po danu, sa izborom cijelog dana ili jedne smjene.
@@ -191,9 +199,23 @@ class _ObracunPageState extends State<ObracunPage> {
             load: (repo) async {
               final shifts = await repo.shiftsOn(_day);
               // Sve smjene dana se učitavaju istovremeno.
-              final obracuni = await Future.wait([
-                for (final s in shifts) repo.obracunForShift(s.id),
-              ]);
+              final kitchen = await repo.kitchenSales(shifts);
+              final obracuni = [
+                for (final (i, o) in (await Future.wait([
+                  for (final s in shifts) repo.obracunForShift(s.id),
+                ])).indexed)
+                  // Otvorena smjena: kuhinja se upisuje tek na kraju, a do tada
+                  // se vidi iz kucanih jela.
+                  if (!shifts[i].isClosed && o.kitchen == 0)
+                    o.withHandover(
+                      kitchen: (kitchen[shifts[i].id] ?? const []).fold(
+                        0,
+                        (sum, k) => sum + k.amount,
+                      ),
+                    )
+                  else
+                    o,
+              ];
               final rashodi = await Future.wait([
                 for (final s in shifts) repo.expenses(s.id),
               ]);
@@ -223,6 +245,7 @@ class _ObracunPageState extends State<ObracunPage> {
                     : const [],
                 await repo.cancelledOrders(shifts),
                 await repo.shiftWorkers([for (final s in shifts) s.id]),
+                kitchen,
               );
             },
             builder: (context, data) {
@@ -435,6 +458,16 @@ class _ObracunPageState extends State<ObracunPage> {
                       ),
                     ];
                   }(),
+                  ...() {
+                    final sales = KitchenSale.merge([
+                      for (final s in shown) ?data.kitchen[s.id],
+                    ]);
+                    if (sales.isEmpty) return const <Widget>[];
+                    return [
+                      const SizedBox(height: 20),
+                      _KitchenSales(sales: sales),
+                    ];
+                  }(),
                   for (final s in shown)
                     if (data.workers[s.id] case final workers?) ...[
                       const SizedBox(height: 20),
@@ -443,6 +476,7 @@ class _ObracunPageState extends State<ObracunPage> {
                         seq: s.seq,
                         workers: workers,
                         counted: s.isClosed ? data.byShift[s.id]!.sank : null,
+                        kitchen: data.kitchenOf(s.id),
                       ),
                     ],
                   ...() {
@@ -660,10 +694,14 @@ class _WorkerSales extends StatefulWidget {
     required this.seq,
     required this.workers,
     this.counted,
+    this.kitchen = 0,
   });
 
   final int seq;
   final List<ShiftWorker> workers;
+
+  /// Dio prodaje koji su jela iz kuhinje; ona nisu u brojanju stanja šanka.
+  final int kitchen;
 
   /// Šank po prebrojanom stanju zaključene smjene, za poređenje sa narudžbama
   /// (bug 22 iz izvještaja 07.12.); null dok je smjena otvorena.
@@ -736,13 +774,21 @@ class _WorkerSalesState extends State<_WorkerSales> {
                 ),
               ],
             ),
+            if (widget.kitchen > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Šank ${fmtKm(total - widget.kitchen)} · '
+                'kuhinja ${fmtKm(widget.kitchen)}',
+                style: _muted,
+              ),
+            ],
+            // Šank po narudžbama i po brojanju stanja; jela nisu na stanju.
             if (widget.counted case final counted?
-                when total > 0 && counted != total) ...[
+                when total - widget.kitchen > 0 &&
+                    counted != total - widget.kitchen) ...[
               const SizedBox(height: 10),
               Text(
-                'Po narudžbama ${fmtKm(total)}, po prebrojanom stanju '
-                '${fmtKm(counted)}: razlika ${fmtKm((total - counted).abs())} '
-                '(${total > counted ? 'naručeno više nego što fali na stanju' : 'sa stanja otišlo više nego što je naručeno'}).',
+                _mismatch(total - widget.kitchen, counted),
                 style: TextStyle(
                   color: Theme.of(context).colorScheme.error,
                   fontWeight: FontWeight.w700,
@@ -769,6 +815,18 @@ class _WorkerSalesState extends State<_WorkerSales> {
         ),
       ),
     );
+  }
+
+  /// Šank: kucano piće i ono što fali po brojanju stanja se ne slažu.
+  static String _mismatch(int ordered, int counted) {
+    final diff = fmtKm((ordered - counted).abs());
+    return ordered > counted
+        ? 'Razlika na šanku $diff: konobari su kucali pića za ${fmtKm(ordered)}, '
+              'a po brojanju stanja prodano je za ${fmtKm(counted)}. '
+              'Provjerite brojanje i ulaz robe.'
+        : 'Razlika na šanku $diff: po brojanju stanja prodano je pića za '
+              '${fmtKm(counted)}, a kucano samo za ${fmtKm(ordered)}. '
+              'Dio pića je izašao bez narudžbe.';
   }
 
   Widget _filter(String? id, String label, [bool chief = false]) {
@@ -1074,6 +1132,123 @@ class _WorkerSalesState extends State<_WorkerSales> {
 }
 
 /// Storno: narudžbe koje su konobari poništili, ko, kada i zašto. Nisu u prodanom.
+/// Lokal sa kuhinjom: koja su jela prodana i za koliko, iz narudžbi.
+class _KitchenSales extends StatelessWidget {
+  const _KitchenSales({required this.sales});
+
+  final List<KitchenSale> sales;
+
+  @override
+  Widget build(BuildContext context) {
+    const muted = TextStyle(color: SankoColors.muted, fontSize: 13);
+    const head = TextStyle(
+      color: SankoColors.muted,
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0.6,
+    );
+    const num = TextStyle(fontFeatures: tabularFigures);
+    final total = sales.fold(0, (sum, s) => sum + s.amount);
+    final qty = sales.fold(0, (sum, s) => sum + s.qty);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.restaurant_outlined,
+                  size: 20,
+                  color: SankoColors.muted,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Kuhinja · prodana jela',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                Text(
+                  fmtKm(total),
+                  style: num.copyWith(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$qty ${plural(qty, 'porcija', 'porcije', 'porcija')} iz narudžbi '
+              '(bez storna). Namirnice su skinute sa stanja po normativu.',
+              style: muted,
+            ),
+            const SizedBox(height: 12),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                children: [
+                  Expanded(child: Text('JELO', style: head)),
+                  SizedBox(
+                    width: 70,
+                    child: Text(
+                      'KOL.',
+                      style: head,
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 110,
+                    child: Text(
+                      'IZNOS',
+                      style: head,
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 14),
+            for (final (i, s) in sales.indexed)
+              Container(
+                color: i.isOdd ? SankoColors.paper : null,
+                padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 70,
+                      child: Text(
+                        '${s.qty}',
+                        textAlign: TextAlign.right,
+                        style: num.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 110,
+                      child: Text(
+                        fmtKm(s.amount),
+                        textAlign: TextAlign.right,
+                        style: num,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Cancelled extends StatelessWidget {
   const _Cancelled({required this.orders});
 
@@ -1725,6 +1900,8 @@ class _ProfitStat extends StatelessWidget {
           children: [
             const Text(
               'Ukupna zarada',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,

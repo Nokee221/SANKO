@@ -42,6 +42,9 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
   /// se ne provjerava (npr. uređaj ne vodi smjenu).
   Map<String, int> _left = const {};
 
+  /// Lokal sa kuhinjom: konobar bira između pića i jela.
+  bool _kitchenTab = false;
+
   /// Količina po stavci (artikal sa izborom), redom kako su kucane.
   final Map<CartKey, int> _cart = {};
   String? _note;
@@ -331,11 +334,18 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
       return const _Message(text: 'Gazda još nije unio artikle.');
     }
     if (pickTable) return _tables(menu);
-    return GridView(
+    final hasKitchen = menu.items.any((i) => i.kind == ItemKind.jelo);
+    final shown = !hasKitchen
+        ? menu.items
+        : [
+            for (final i in menu.items)
+              if ((i.kind == ItemKind.jelo) == _kitchenTab) i,
+          ];
+    final grid = GridView(
       padding: const EdgeInsets.all(16),
       gridDelegate: itemGridDelegate(withImages: _images.isNotEmpty),
       children: [
-        for (final item in menu.items)
+        for (final item in shown)
           Opacity(
             opacity: _left[item.id] == 0 ? 0.4 : 1,
             child: ItemTile(
@@ -348,6 +358,48 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
               onLongPress: () => _removeLast(item),
             ),
           ),
+      ],
+    );
+    if (!hasKitchen) return grid;
+    // Koliko je čega u korpi po kartici, da konobar vidi i šta je na drugoj.
+    int inCart(bool kitchen) => _cart.entries
+        .where(
+          (e) => menu.items
+              .where((i) => i.id == e.key.itemId)
+              .any((i) => (i.kind == ItemKind.jelo) == kitchen),
+        )
+        .fold(0, (sum, e) => sum + e.value);
+    String label(String name, bool kitchen) {
+      final n = inCart(kitchen);
+      return n == 0 ? name : '$name ($n)';
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(
+                  value: false,
+                  icon: const Icon(Icons.local_bar_outlined),
+                  label: Text(label('Pića', false)),
+                ),
+                ButtonSegment(
+                  value: true,
+                  icon: const Icon(Icons.restaurant_outlined),
+                  label: Text(label('Kuhinja', true)),
+                ),
+              ],
+              selected: {_kitchenTab},
+              onSelectionChanged: (v) => setState(() => _kitchenTab = v.first),
+            ),
+          ),
+        ),
+        Expanded(child: grid),
       ],
     );
   }

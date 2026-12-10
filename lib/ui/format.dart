@@ -55,12 +55,18 @@ String litersText(int ml) {
 String fmtLiters(int ml) => '${litersText(ml)} l';
 
 /// Zaliha artikla po porciji u njegovoj jedinici: "145.000 g" ili "8,4 l".
-String fmtQty(int qty, ItemUnit unit) =>
-    unit == ItemUnit.ml ? fmtLiters(qty) : fmtGrams(qty);
+String fmtQty(int qty, ItemUnit unit) => switch (unit) {
+  ItemUnit.ml => fmtLiters(qty),
+  ItemUnit.g => fmtGrams(qty),
+  ItemUnit.kom => '$qty kom',
+};
 
 /// Jedna porcija: "20 g" ili "0,03 l".
-String fmtPortion(int portion, ItemUnit unit) =>
-    unit == ItemUnit.ml ? fmtLiters(portion) : '$portion g';
+String fmtPortion(int portion, ItemUnit unit) => switch (unit) {
+  ItemUnit.ml => fmtLiters(portion),
+  ItemUnit.g => '$portion g',
+  ItemUnit.kom => '$portion kom',
+};
 
 /// Čita litre ("0,03", "0.7", "1", "12,5") kao mililitre; null ako nije ispravno
 /// ili ima više od tri decimale.
