@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'admin_app.dart';
@@ -11,6 +15,8 @@ import 'sync/supabase_waiter_backend.dart';
 import 'sync/waiter_sync.dart';
 import 'ui/admin/admin_session.dart';
 import 'ui/role_screen.dart';
+import 'update/app_updater.dart';
+import 'update/update_frame.dart';
 import 'waiter_app.dart';
 
 const _roleKey = 'phone_role';
@@ -31,15 +37,33 @@ Future<void> runPhoneApp({bool desktop = false}) async {
   final sync = WaiterSync(repo, SupabaseWaiterBackend(client, repo));
   await sync.init();
   final stored = await repo.meta(_roleKey);
-  runApp(
-    PhoneApp(
-      repo: repo,
-      sync: sync,
-      session: AdminSession(client),
-      role: stored == null ? null : PhoneRole.values.byName(stored),
-      desktop: desktop,
-    ),
+  final app = PhoneApp(
+    repo: repo,
+    sync: sync,
+    session: AdminSession(client),
+    role: stored == null ? null : PhoneRole.values.byName(stored),
+    desktop: desktop,
   );
+  if (!isInstalledCopy) {
+    runApp(app);
+    return;
+  }
+  final support = await getApplicationSupportDirectory();
+  final updater = AppUpdater(
+    fetch: () async {
+      final json = await client.rpc(
+        'app_release',
+        params: {'p_platform': 'windows'},
+      );
+      return json == null
+          ? null
+          : AppRelease.fromJson(json as Map<String, dynamic>);
+    },
+    shiftOpen: () async => await repo.openShift() != null,
+    directory: Directory(p.join(support.path, 'azuriranje')),
+    changes: repo,
+  )..start();
+  runApp(UpdateScope(updater: updater, child: app));
 }
 
 class PhoneApp extends StatefulWidget {

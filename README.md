@@ -24,6 +24,7 @@ pretplate vodi superadmin. Šta aplikacija radi, za prezentaciju kupcima: `docs/
 - `supabase/functions/create-owner`: serverska funkcija koja pravi nalog gazde za novi kafić.
 - `supabase/functions/notify-shift`, `telegram-webhook`: obavještenje gazdi na Telegram i povezivanje bota.
 - `test`: testovi; `flutter test`.
+- `windows/instaler`: instaler za Windows; nova verzija se pravi i objavljuje po `IZDANJE.md`.
 
 ## Postavljanje novog Supabase projekta
 

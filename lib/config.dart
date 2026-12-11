@@ -2,7 +2,7 @@
 ///
 /// Obična izgradnja ide na produkcijsku bazu. Razvoj i testiranje idu na DEV bazu:
 ///   flutter run --dart-define=SANKO_DB=dev
-/// Tada aplikacija ima traku „DEV BAZA” i svoje lokalne podatke, odvojene od produkcije.
+/// Tada aplikacija ima traku „DEV” i svoje lokalne podatke, odvojene od produkcije.
 const isDevDb = String.fromEnvironment('SANKO_DB') == 'dev';
 
 const _prodUrl = 'https://nqbxlcxybkydhiiqnuqf.supabase.co';
