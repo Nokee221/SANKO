@@ -3,6 +3,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'config.dart';
 import 'ui/theme.dart';
+import 'update/update_frame.dart';
+import 'verzija.dart';
 
 /// Zajednički okvir obje aplikacije: tema i bosanski jezik.
 class SankoMaterialApp extends StatelessWidget {
@@ -21,15 +23,15 @@ class SankoMaterialApp extends StatelessWidget {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: sankoTheme(),
       builder: isDevDb ? _devBanner : builder,
-      home: home,
+      home: UpdateFrame(child: home),
     );
   }
 
-  /// Traka „DEV BAZA” u uglu, da se testna verzija nikad ne pobrka sa produkcijom.
+  /// Traka „DEV” sa verzijom u uglu, da se testna verzija nikad ne pobrka sa produkcijom.
   Widget _devBanner(BuildContext context, Widget? child) {
     final inner = builder?.call(context, child) ?? child!;
     return Banner(
-      message: 'DEV BAZA',
+      message: 'DEV $appVersion',
       location: BannerLocation.topEnd,
       color: Colors.deepOrange,
       child: inner,
