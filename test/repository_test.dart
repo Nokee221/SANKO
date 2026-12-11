@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sanko/data/admin_data.dart';
 import 'package:sanko/data/db.dart';
 import 'package:sanko/data/models.dart';
 import 'package:sanko/data/repository.dart';
@@ -239,6 +240,73 @@ void main() {
     },
   );
 
+  group('gazda dodaje na stanje iz Artikala', () {
+    test('artikal bez smjena dobija veće početno stanje', () async {
+      final kola = (await repo.items()).firstWhere((i) => i.name == 'KOLA');
+      await repo.addStock(kola, 10);
+      final after = (await repo.items()).firstWhere((i) => i.name == 'KOLA');
+      expect(after.initialQty, 87);
+      expect(() => repo.addStock(after, 0), throwsA(isA<SankoException>()));
+    });
+
+    test('artikal dodan usred smjene dobija robu i u smjeni u toku', () async {
+      final amra = (await repo.workerByPin('1111'))!;
+      final open = await repo.startShift(amra.id);
+      await repo.addItem(
+        name: 'ESPRESSO DO 10',
+        kind: ItemKind.counter,
+        price: 150,
+        portion: 7,
+      );
+      final espresso = (await repo.items()).firstWhere(
+        (i) => i.name == 'ESPRESSO DO 10',
+      );
+      expect(
+        line(await repo.obracunForShift(open.id), 'ESPRESSO DO 10').opening,
+        0,
+      );
+
+      await repo.addStock(espresso, 1000);
+      expect(
+        line(await repo.obracunForShift(open.id), 'ESPRESSO DO 10').opening,
+        1000,
+      );
+      final after = (await repo.items()).firstWhere((i) => i.id == espresso.id);
+      expect(after.initialQty, 1000);
+    });
+
+    test('dodano se sabira sa ostatkom, a prodano ostaje isto', () async {
+      final items = {for (final i in await repo.items()) i.name: i};
+      final amra = (await repo.workerByPin('1111'))!;
+      final first = await repo.startShift(amra.id);
+      await repo.setSoldQty(first.id, items['KOLA']!.id, 5);
+      await repo.setSoldQty(first.id, items['ĐUS']!.id, 0);
+      await repo.setSoldQty(first.id, items['KAFA']!.id, 0);
+      await repo.closeShift(first.id);
+
+      // Bakir je već počeo smjenu kad stigne roba.
+      now = now.add(const Duration(hours: 8));
+      final bakir = (await repo.workerByPin('2222'))!;
+      final open = await repo.startShift(bakir.id);
+      expect(line(await repo.obracunForShift(open.id), 'KOLA').opening, 72);
+
+      await repo.addStock(items['KOLA']!, 24);
+      await repo.addStock(items['KAFA']!, 1000);
+
+      final closed = await repo.obracunForShift(first.id);
+      expect(line(closed, 'KOLA').received, 24);
+      expect(line(closed, 'KOLA').closing, 96);
+      expect(line(closed, 'KOLA').consumed, 5);
+      expect(line(closed, 'KAFA').closing, 146000);
+      expect(line(closed, 'KAFA').consumed, 0);
+      final current = await repo.obracunForShift(open.id);
+      expect(line(current, 'KOLA').opening, 96);
+      expect(line(current, 'KAFA').opening, 146000);
+      final notes = await repo.corrections([first.id]);
+      expect(notes.map((c) => c.note).toSet(), {addStockNote});
+    });
+  });
+
   test('obračun smjene odgovara primjeru iz knjige šanka', () async {
     final ids = await itemIds();
     final amra = (await repo.workerByPin('1111'))!;
@@ -396,6 +464,18 @@ void main() {
       );
     },
   );
+
+  test('gazda daje novi PIN radniku koji je zaboravio svoj', () async {
+    final amra = (await repo.workerByPin('1111'))!;
+    await expectLater(
+      repo.setWorkerPin(amra.id, '2222'),
+      throwsA(isA<SankoException>()),
+      reason: 'PIN drugog radnika',
+    );
+    await repo.setWorkerPin(amra.id, '5678');
+    expect(await repo.workerByPin('1111'), isNull);
+    expect((await repo.workerByPin('5678'))!.id, amra.id);
+  });
 
   test('PIN je jedinstven i oslobađa se brisanjem radnika', () async {
     await expectLater(

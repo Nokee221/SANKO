@@ -18,8 +18,8 @@ const _roleKey = 'phone_role';
 /// Aplikacija na telefonu: konobar unosi smjenu, a gazda na istoj aplikaciji
 /// vidi sve što i na računaru. Izbor se pamti na telefonu.
 ///
-/// Na računaru ([desktop]) je ista aplikacija: lokal koji nema telefone vodi smjene
-/// konobara i šanka na računaru, a gazda ima puni admin panel sa bočnom trakom.
+/// Na računaru ([desktop]) je ista aplikacija: konobar i šank kucaju narudžbe i vode
+/// smjenu kao na telefonu, a gazda ima puni admin panel sa bočnom trakom.
 Future<void> runPhoneApp({bool desktop = false}) async {
   // Ekrani telefona su pravljeni za uspravan položaj.
   if (!desktop) {
@@ -89,11 +89,8 @@ class _PhoneAppState extends State<PhoneApp> {
       ),
       PhoneRole.waiter => PhoneRoleScope(
         switchTo: _set,
-        child: WaiterApp(
-          repo: widget.repo,
-          sync: widget.sync,
-          orders: !widget.desktop,
-        ),
+        // I na računaru konobar kuca narudžbe; iz njih se računa prodano.
+        child: WaiterApp(repo: widget.repo, sync: widget.sync),
       ),
       PhoneRole.owner => AdminApp(
         session: widget.session,

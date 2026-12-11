@@ -1,3 +1,4 @@
+import '../data/kasa.dart';
 import '../data/models.dart';
 import '../data/orders.dart';
 import 'remote_shift.dart';
@@ -44,11 +45,21 @@ abstract interface class WaiterBackend {
   /// Otvara smjenu za prijavljenog radnika (ili vraća njegovu već otvorenu) sa cijelim stanjem.
   Future<RemoteShift> startShift(String newShiftId);
 
+  /// Kasa način, zamjena šefa: otvara smjenu iako radnik nije označen kao šef.
+  Future<RemoteShift> startShiftStandIn(String newShiftId);
+
   Future<RemoteShift> fetchShift(String shiftId);
 
   /// Kad je zaključena smjena bilo kojeg radnika istog lokala; null dok je otvorena.
   /// Smjena koje na serveru nema (npr. obrisani probni podaci) vraća se kao zaključena sada.
   Future<DateTime?> shiftClosedAt(String shiftId);
+
+  /// Da li server još ima smjenu; gazda je može obrisati sa svim obračunima.
+  Future<bool> shiftExists(String shiftId);
+
+  /// Vodi li ovaj uređaj još smjenu prijavljenog radnika; false kad ju je isti radnik
+  /// nastavio na drugom uređaju. Starija baza bez ove provjere uvijek daje true.
+  Future<bool> shiftOnThisDevice(String shiftId);
 
   /// Slike iz kataloga po oznakama.
   Future<List<CatalogImage>> fetchImages(List<String> ids);
@@ -67,5 +78,58 @@ abstract interface class WaiterBackend {
   Future<List<Order>> fetchOrders({required bool mine});
 
   /// Šank označava narudžbu kao gotovu, ili je vraća ako je povučena greškom.
+  /// U lokalu sa kuharom to završava samo pića; narudžba je gotova kad je gotova
+  /// i kuhinja.
   Future<void> setOrderDone(String orderId, {required bool done});
+
+  /// Kuhinja: narudžbe sa jelima koja još nisu gotova, najstarije prve; samo jela.
+  Future<List<Order>> fetchKitchenOrders();
+
+  /// Kuhinja označava jela narudžbe kao gotova, ili ih vraća.
+  Future<void> setKitchenDone(String orderId, {required bool done});
+
+  /// Jela koja kuhinja danas nema.
+  Future<Set<String>> fetchSoldOut();
+
+  /// Kuhar označava jelo sa „Nema danas” ili ga vraća.
+  Future<void> setSoldOut(String itemId, {required bool soldOut});
+
+  /// Šanker preuzima narudžbu ([claim]) ili je pušta; vraća narudžbu kakva je sada.
+  Future<Order> claimOrder(String orderId, {required bool claim});
+
+  /// Konobar stornira svoju narudžbu iz smjene u toku; vraća storniranu narudžbu.
+  Future<Order> cancelOrder(String orderId, String reason);
+
+  /// Narudžbe lokala stornirane poslije [since] (zadnji dan); prazno kad baza to ne zna.
+  Future<List<Order>> fetchCancelledSince(DateTime since);
+
+  /// Kasa način: smjena lokala kako je vidi prijavljeni konobar.
+  Future<VenueShift> fetchVenueShift();
+
+  /// Kasa način: konobar se pridružuje smjeni koju vodi šef.
+  Future<VenueShift> joinShift();
+
+  /// Kasa način: konobar završava svoju smjenu (potvrdi prodaju, bez para).
+  Future<void> memberFinish(String shiftId);
+
+  /// Odjava ovog uređaja na serveru; poslije nje uređaj nema prijave dok se neko
+  /// ponovo ne prijavi PIN-om.
+  Future<void> logout();
+
+  /// Kasa način: šef smjene preuzima otvorenu smjenu; poslije toga je telefon
+  /// preuzima sa [startShift].
+  Future<void> takeOverShift(String shiftId);
+
+  /// Narudžbe prijavljenog konobara u smjeni, najnovije prve.
+  Future<List<Order>> fetchMyShiftOrders(String shiftId);
+
+  /// Konobari u smjeni sa prodajom i predajom; šef prvi.
+  Future<List<ShiftWorker>> fetchShiftWorkers(String shiftId);
+
+  /// Kasa način: koliko porcija je ostalo po artiklu u otvorenoj smjeni lokala;
+  /// prazno kad lokal ne provjerava stanje.
+  Future<Map<String, int>> fetchStock();
+
+  /// Koliko je čega naručeno u lokalu od početka smjene, sa svih telefona, po artiklu.
+  Future<Map<String, int>> fetchShiftOrdered(String shiftId);
 }

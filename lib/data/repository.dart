@@ -9,6 +9,7 @@ import '../sync/remote_shift.dart';
 import 'admin_data.dart';
 import 'demo_items.dart';
 import 'errors.dart';
+import 'kasa.dart';
 import 'models.dart';
 import 'orders.dart';
 
@@ -73,6 +74,19 @@ class Repository extends ChangeNotifier implements AdminData {
       'created_at': _nowMs,
       'role': role.name,
     });
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setWorkerPin(String id, String pin) async {
+    if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
+      throw SankoException('PIN mora imati tačno 4 cifre.');
+    }
+    final other = await workerByPin(pin);
+    if (other != null && other.id != id) {
+      throw SankoException('Taj PIN već koristi drugi radnik.');
+    }
+    await _db.update('workers', {'pin': pin}, where: 'id = ?', whereArgs: [id]);
     notifyListeners();
   }
 
@@ -179,6 +193,7 @@ class Repository extends ChangeNotifier implements AdminData {
 
   @override
   Future<void> addItem({
+    String? id,
     required String name,
     required ItemKind kind,
     required int price,
@@ -202,10 +217,10 @@ class Repository extends ChangeNotifier implements AdminData {
       final next = await txn.rawQuery(
         'SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM items',
       );
-      final id = _uuid.v4();
+      final newId = id ?? _uuid.v4();
       final sortOrder = next.first['n'] as int;
       await txn.insert('items', {
-        'id': id,
+        'id': newId,
         'name': name.trim(),
         'kind': kind.name,
         'price': price,
@@ -222,10 +237,10 @@ class Repository extends ChangeNotifier implements AdminData {
       });
       // Artikal dodan usred smjene ulazi odmah u nju, da ga konobar može primiti i prebrojati.
       final open = await txn.query('shifts', where: 'closed_at IS NULL');
-      if (open.isNotEmpty) {
+      if (open.isNotEmpty && kind != ItemKind.jelo) {
         await txn.insert('shift_lines', {
           'shift_id': open.first['id'],
-          'item_id': id,
+          'item_id': newId,
           'item_name': name.trim(),
           'kind': kind.name,
           'price': price,
@@ -281,6 +296,49 @@ class Repository extends ChangeNotifier implements AdminData {
         [item.cost, item.id],
       );
     }
+    notifyListeners();
+  }
+
+  /// Lokalna baza (testovi) uvijek dozvoljava kuhinju; na serveru je uključuje prodavac.
+  @override
+  Future<bool> kitchenMode() async => true;
+
+  @override
+  Future<List<RecipeLine>> recipe(String dishId) async {
+    final rows = await _db.rawQuery(
+      '''
+      SELECT r.ingredient_id, r.qty FROM recipe_lines r
+      JOIN items i ON i.id = r.ingredient_id
+      WHERE r.dish_id = ? ORDER BY i.sort_order, i.name
+      ''',
+      [dishId],
+    );
+    return [
+      for (final r in rows)
+        RecipeLine(
+          ingredientId: r['ingredient_id'] as String,
+          qty: r['qty'] as int,
+        ),
+    ];
+  }
+
+  @override
+  Future<void> setRecipe(String dishId, List<RecipeLine> lines) async {
+    checkRecipe(lines);
+    await _db.transaction((txn) async {
+      await txn.delete(
+        'recipe_lines',
+        where: 'dish_id = ?',
+        whereArgs: [dishId],
+      );
+      for (final l in lines) {
+        await txn.insert('recipe_lines', {
+          'dish_id': dishId,
+          'ingredient_id': l.ingredientId,
+          'qty': l.qty,
+        });
+      }
+    });
     notifyListeners();
   }
 
@@ -352,7 +410,7 @@ class Repository extends ChangeNotifier implements AdminData {
              ORDER BY s.opened_at DESC LIMIT 1),
             i.initial_qty)
         FROM items i
-        WHERE i.active = 1
+        WHERE i.active = 1 AND i.kind <> 'jelo'
         ''',
         [id],
       );
@@ -369,7 +427,11 @@ class Repository extends ChangeNotifier implements AdminData {
     }
     await _db.update(
       'shift_lines',
-      {'closing_qty': qty, 'sold_qty': null},
+      {
+        'closing_qty': qty,
+        'sold_qty': null,
+        'sold_manual': qty == null ? 0 : 1,
+      },
       where: 'shift_id = ? AND item_id = ?',
       whereArgs: [shiftId, itemId],
     );
@@ -407,13 +469,107 @@ class Repository extends ChangeNotifier implements AdminData {
         );
       }
     }
+    // Ručni unos ostaje i kad stignu nove narudžbe; brisanje vraća prodano iz narudžbi.
     await _db.update(
       'shift_lines',
-      {'closing_qty': closing, 'sold_qty': sold},
+      {
+        'closing_qty': closing,
+        'sold_qty': sold,
+        'sold_manual': sold == null ? 0 : 1,
+      },
       where: 'shift_id = ? AND item_id = ?',
       whereArgs: [shiftId, itemId],
     );
     await _changed(shiftId);
+  }
+
+  /// Upisuje koliko je čega naručeno od početka smjene ([ordered] po artiklu; artikal
+  /// kojeg nema nije naručen). Za artikle koje konobar nije ručno ispravio to postaje
+  /// prodano, a ostatak stanje + ulaz − prodano; artikal bez narudžbi ostaje na istom
+  /// stanju. Ako bi ostatak pao ispod nule, unos ostaje prazan da ga konobar riješi.
+  Future<void> setOrdered(String shiftId, Map<String, int> ordered) async {
+    if ((await shiftById(shiftId)).isClosed) return;
+    var changed = false;
+    await _db.transaction((txn) async {
+      final lines = await txn.query(
+        'shift_lines',
+        columns: ['item_id', 'ordered_qty'],
+        where: 'shift_id = ?',
+        whereArgs: [shiftId],
+      );
+      for (final l in lines) {
+        final qty = ordered[l['item_id']] ?? 0;
+        if (l['ordered_qty'] == qty) continue;
+        await txn.update(
+          'shift_lines',
+          {'ordered_qty': qty},
+          where: 'shift_id = ? AND item_id = ?',
+          whereArgs: [shiftId, l['item_id']],
+        );
+        changed = true;
+      }
+    });
+    if (changed || await _applyOrdered(shiftId) > 0) await _changed(shiftId);
+  }
+
+  /// Prodano iz narudžbi za artikle bez ručnog unosa; vraća broj promijenjenih redova.
+  Future<int> _applyOrdered(String shiftId) async {
+    const t = 'shift_lines';
+    const auto =
+        '$t.shift_id = ? AND $t.ordered_qty IS NOT NULL AND $t.sold_manual = 0 AND '
+        '(SELECT s.closed_at FROM shifts s WHERE s.id = $t.shift_id) IS NULL';
+    final closing =
+        '($t.opening_qty + ${_receivedOf(t)} - $t.ordered_qty * $t.portion)';
+    final dropped = await _db.rawUpdate(
+      'UPDATE $t SET closing_qty = NULL, sold_qty = NULL '
+      'WHERE $auto AND $closing < 0 AND sold_qty IS NOT NULL',
+      [shiftId],
+    );
+    final updated = await _db.rawUpdate(
+      'UPDATE $t SET sold_qty = ordered_qty, closing_qty = $closing '
+      'WHERE $auto AND $closing >= 0 '
+      'AND (sold_qty IS NOT ordered_qty OR closing_qty IS NOT $closing)',
+      [shiftId],
+    );
+    return dropped + updated;
+  }
+
+  /// Za narudžbu: koliko se komada ili porcija svakog artikla još može naručiti u
+  /// smjeni, iz stanja na početku, ulaza i do sada naručenog. Nikad manje od nule.
+  Future<Map<String, int>> portionsLeft(String shiftId) async {
+    const t = 'shift_lines';
+    final rows = await _db.rawQuery(
+      'SELECT $t.item_id, $t.portion, '
+      '$t.opening_qty + ${_receivedOf(t)} - COALESCE($t.ordered_qty, 0) * $t.portion AS qty '
+      'FROM $t WHERE $t.shift_id = ?',
+      [shiftId],
+    );
+    return {
+      for (final r in rows)
+        r['item_id'] as String: (r['qty'] as int) <= 0
+            ? 0
+            : (r['qty'] as int) ~/ (r['portion'] as int),
+    };
+  }
+
+  /// Za ekran STANJE: koliko je naručeno i je li konobar prodano ispravio, po artiklu.
+  /// Prazno dok narudžbe nisu učitane.
+  Future<Map<String, ({int ordered, bool manual})>> orderedForShift(
+    String shiftId,
+  ) async {
+    final rows = await _db.query(
+      'shift_lines',
+      columns: ['item_id', 'ordered_qty', 'sold_manual'],
+      where: 'shift_id = ? AND ordered_qty IS NOT NULL',
+      whereArgs: [shiftId],
+    );
+    return {
+      for (final r in rows)
+        r['item_id'] as String: (
+          ordered: r['ordered_qty'] as int,
+          manual: r['sold_manual'] == 1,
+        ),
+    };
   }
 
   /// Zaključeni ulazi artikla u smjeni; [t] je naziv ili oznaka tabele shift_lines.
@@ -457,8 +613,10 @@ class Repository extends ChangeNotifier implements AdminData {
         whereArgs: [shiftId],
       );
       if (shift.single['closed_at'] != null) return;
+      // Namirnice se ne broje; ostatak im računa server po normativu.
       final missing = await txn.rawQuery(
-        'SELECT COUNT(*) AS n FROM shift_lines WHERE shift_id = ? AND closing_qty IS NULL',
+        'SELECT COUNT(*) AS n FROM shift_lines WHERE shift_id = ? '
+        "AND closing_qty IS NULL AND kind <> 'namirnica'",
         [shiftId],
       );
       if ((missing.first['n'] as int) > 0) {
@@ -602,6 +760,7 @@ class Repository extends ChangeNotifier implements AdminData {
   /// Povećava reviziju smjene, po kojoj sinhronizacija zna da ima šta poslati.
   Future<void> _changed(String shiftId) async {
     await _recomputeFromSold(shiftId);
+    await _applyOrdered(shiftId);
     await _db.rawUpdate('UPDATE shifts SET dirty = dirty + 1 WHERE id = ?', [
       shiftId,
     ]);
@@ -740,6 +899,47 @@ class Repository extends ChangeNotifier implements AdminData {
     notifyListeners();
   }
 
+  /// Više konobara u smjeni postoji samo na serveru.
+  @override
+  Future<bool> multiWaiter() async => false;
+
+  /// Prijave uređaja postoje samo na serveru.
+  @override
+  Future<int> logoutWorker(String id) async => 0;
+
+  /// Šef smjene (kasa način) postoji samo na serveru.
+  @override
+  Future<void> setWorkerLead(String id, bool lead) async {}
+
+  /// Više konobara u smjeni postoji samo na serveru.
+  @override
+  Future<Map<String, List<ShiftWorker>>> shiftWorkers(
+    List<String> shiftIds,
+  ) async => const {};
+
+  /// Narudžbe se vode samo na serveru, pa lokalna baza nema statistike konobara.
+  @override
+  Future<WorkerStats> workerStats(
+    String workerId,
+    DateTime from,
+    DateTime to,
+  ) async => const WorkerStats();
+
+  /// Narudžbe se vode samo na serveru, pa lokalna baza nema storna.
+  @override
+  Future<List<Order>> cancelledOrders(List<Shift> shifts) async => const [];
+
+  /// Narudžbe se vode samo na serveru, pa lokalna baza nema historije artikla.
+  @override
+  Future<List<Order>> itemOrders(List<Shift> shifts, String itemId) async =>
+      const [];
+
+  /// Lokalna baza nema narudžbi.
+  @override
+  Future<Map<String, List<KitchenSale>>> kitchenSales(
+    List<Shift> shifts,
+  ) async => const {};
+
   @override
   Future<List<ShiftCorrection>> corrections(List<String> shiftIds) async {
     if (shiftIds.isEmpty) return const [];
@@ -766,6 +966,33 @@ class Repository extends ChangeNotifier implements AdminData {
   }
 
   @override
+  Future<void> addOpeningStock(String itemId, int qty) async {
+    if (qty <= 0) throw SankoException('Količina mora biti veća od nule.');
+    await _db.transaction((txn) async {
+      final closed = await txn.rawQuery(
+        'SELECT 1 FROM shift_lines l JOIN shifts s ON s.id = l.shift_id '
+        'WHERE l.item_id = ? AND s.closed_at IS NOT NULL LIMIT 1',
+        [itemId],
+      );
+      if (closed.isNotEmpty) {
+        throw SankoException(
+          'Artikal već ima zaključenu smjenu; osvježite stranicu i pokušajte ponovo.',
+        );
+      }
+      await txn.rawUpdate(
+        'UPDATE items SET initial_qty = initial_qty + ? WHERE id = ?',
+        [qty, itemId],
+      );
+      await txn.rawUpdate(
+        'UPDATE shift_lines SET opening_qty = opening_qty + ? WHERE item_id = ? '
+        'AND shift_id IN (SELECT id FROM shifts WHERE closed_at IS NULL)',
+        [qty, itemId],
+      );
+    });
+    notifyListeners();
+  }
+
+  @override
   Future<List<StockLevel>> currentStock() async {
     final rows = await _db.rawQuery('''
       SELECT i.id, i.name, i.sort_order,
@@ -781,7 +1008,7 @@ class Repository extends ChangeNotifier implements AdminData {
            WHERE rl.item_id = i.id AND s.closed_at IS NULL AND r.closed_at IS NOT NULL),
           0) AS stock
       FROM items i
-      WHERE i.active = 1 AND i.kind = 'stock'
+      WHERE i.active = 1 AND i.kind IN ('stock', 'namirnica')
       ORDER BY i.sort_order
     ''');
     return [
@@ -809,7 +1036,7 @@ class Repository extends ChangeNotifier implements AdminData {
            ORDER BY s.closed_at DESC LIMIT 1),
           i.initial_qty) AS qty
       FROM items i
-      WHERE i.active = 1
+      WHERE i.active = 1 AND i.kind <> 'jelo'
       ORDER BY i.sort_order, i.name
     ''');
     return PreviousStock(
@@ -1000,15 +1227,19 @@ class Repository extends ChangeNotifier implements AdminData {
 
   /// U primljeno ulaze samo zaključeni ulazi.
   @override
-  Future<Obracun> obracunForShift(String shiftId) async {
+  /// Namirnice nisu u obračunu; [ingredients] ih uključuje (ULAZ ih prima).
+  Future<Obracun> obracunForShift(
+    String shiftId, {
+    bool ingredients = false,
+  }) async {
     final rows = await _db.rawQuery(
       '''
       SELECT l.*, $_receivedSql AS received
       FROM shift_lines l
-      WHERE l.shift_id = ?
+      WHERE l.shift_id = ? AND (? OR l.kind <> 'namirnica')
       ORDER BY l.sort_order, l.item_name
       ''',
-      [shiftId],
+      [shiftId, ingredients ? 1 : 0],
     );
     final spent = await _db.rawQuery(
       'SELECT COALESCE(SUM(amount), 0) AS n FROM expenses WHERE shift_id = ?',
@@ -1397,7 +1628,8 @@ class Repository extends ChangeNotifier implements AdminData {
       );
     }
     // Gazda je možda promijenio početno stanje; prodano ostaje kako ga je konobar upisao.
-    if (await _recomputeFromSold(remote.id) > 0) {
+    if (await _recomputeFromSold(remote.id) + await _applyOrdered(remote.id) >
+        0) {
       await _changed(remote.id);
     } else if (changed) {
       notifyListeners();
@@ -1480,13 +1712,15 @@ class Repository extends ChangeNotifier implements AdminData {
     return {for (final r in rows) r['id'] as String: r['data'] as Uint8List};
   }
 
-  /// Smjene radnika koje imaju izmjene neposlane na server, sa revizijom u trenutku čitanja.
+  /// Smjene radnika koje imaju izmjene neposlane na server, sa revizijom u trenutku
+  /// čitanja, od najstarije.
   Future<Map<String, int>> dirtyShifts(String workerId) async {
     final rows = await _db.query(
       'shifts',
       columns: ['id', 'dirty'],
       where: 'dirty > 0 AND worker_id = ?',
       whereArgs: [workerId],
+      orderBy: 'opened_at',
     );
     return {for (final r in rows) r['id'] as String: r['dirty'] as int};
   }

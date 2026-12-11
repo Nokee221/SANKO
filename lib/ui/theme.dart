@@ -78,6 +78,16 @@ ThemeData sankoTheme() {
     fontFamily: 'Manrope',
     colorScheme: scheme,
     scaffoldBackgroundColor: SankoColors.paper,
+    // Meniji: bijela podloga, zaobljeni uglovi i tanka ivica umjesto sive nijanse.
+    popupMenuTheme: PopupMenuThemeData(
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: SankoColors.line),
+      ),
+    ),
     appBarTheme: const AppBarTheme(
       backgroundColor: SankoColors.paper,
       foregroundColor: SankoColors.ink,
@@ -127,5 +137,21 @@ ThemeData sankoTheme() {
       ),
     ),
     dividerTheme: const DividerThemeData(color: SankoColors.line, space: 1),
+    // Kratke poruke: tamnoplava pločica iznad dna ekrana, zaobljena, sa mesinganim
+    // dugmetom; ne stoje preko cijele širine kao siva traka.
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: SankoColors.navy,
+      contentTextStyle: const TextStyle(
+        fontFamily: 'Manrope',
+        color: Colors.white,
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+      ),
+      actionTextColor: SankoColors.brass,
+      elevation: 4,
+      insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
   );
 }

@@ -51,7 +51,7 @@ class _RashodScreenState extends State<RashodScreen> {
   Widget build(BuildContext context) {
     return ModeScaffold(
       narrow: true,
-      title: 'RASHOD',
+      title: 'Rashod',
       subtitle: 'Novac potrošen iz kase',
       icon: Icons.receipt_long_outlined,
       color: ModeColors.rashod,

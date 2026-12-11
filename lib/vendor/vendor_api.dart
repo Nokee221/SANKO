@@ -17,6 +17,26 @@ const expiringSoonDays = 7;
 
 enum SubscriptionStatus { active, expiringSoon, expired }
 
+/// Način rada lokala, bira se pri otvaranju kafića.
+enum WorkMode {
+  /// Stara verzija: narudžbe idu samo na šank, a na kraju smjene se roba prebroji.
+  obracun(
+    'Obračun',
+    'Na kraju smjene se roba prebroji i upiše koliko je ostalo.',
+  ),
+
+  /// Narudžba odmah skida robu sa stanja; na kraju smjene se stanje samo pregleda.
+  kasa(
+    'Kasa',
+    'Narudžba odmah skida robu sa stanja; na kraju se samo pregleda i preda.',
+  );
+
+  const WorkMode(this.label, this.description);
+
+  final String label;
+  final String description;
+}
+
 class VendorVenue {
   const VendorVenue({
     required this.id,
@@ -29,6 +49,9 @@ class VendorVenue {
     required this.workers,
     required this.lastShiftAt,
     required this.shifts30,
+    this.kasaMode = false,
+    this.workMode = WorkMode.obracun,
+    this.kitchenMode = false,
   });
 
   factory VendorVenue.fromJson(Map<String, dynamic> j) => VendorVenue(
@@ -58,10 +81,39 @@ class VendorVenue {
   final DateTime paidUntil;
   final List<String> ownerEmails;
   final int workers;
+
+  /// Više konobara u smjeni: šef smjene otvara i zaključuje smjenu.
+  final bool kasaMode;
+
+  final WorkMode workMode;
+
+  /// Kuhinja: jela u meniju konobara i namirnice po normativu.
+  final bool kitchenMode;
+
   final DateTime? lastShiftAt;
 
   /// Broj smjena u zadnjih 30 dana; pokazuje koliko se aplikacija stvarno koristi.
   final int shifts30;
+
+  VendorVenue withModes({
+    required bool kasaMode,
+    required WorkMode workMode,
+    bool? kitchenMode,
+  }) => VendorVenue(
+    id: id,
+    orgId: orgId,
+    orgName: orgName,
+    name: name,
+    code: code,
+    paidUntil: paidUntil,
+    ownerEmails: ownerEmails,
+    workers: workers,
+    lastShiftAt: lastShiftAt,
+    shifts30: shifts30,
+    kasaMode: kasaMode,
+    workMode: workMode,
+    kitchenMode: kitchenMode ?? this.kitchenMode,
+  );
 
   /// Dana do isteka; negativno kad je istekla.
   int daysLeft([DateTime? today]) =>
@@ -143,6 +195,25 @@ abstract class VendorApi extends ChangeNotifier {
     String? note,
   });
   Future<void> setPrice(int price);
+
+  /// Uključuje ili isključuje lokalu više konobara u smjeni.
+  Future<void> setKasaMode(String venueId, bool on);
+
+  /// Kuhinja lokala; ne dok lokal ima otvorenu smjenu.
+  Future<void> setKitchenMode(String venueId, bool on);
+
+  /// Način rada lokala; ne dok lokal ima otvorenu smjenu.
+  Future<void> setWorkMode(String venueId, WorkMode mode);
+
+  /// Način rada za tek otvoren lokal, po kodu koji je vratilo otvaranje.
+  Future<void> setWorkModeByCode(String code, WorkMode mode) async {
+    if (mode == WorkMode.obracun) return; // zadano na serveru
+    final venue = (await overview()).venues.firstWhere((v) => v.code == code);
+    await setWorkMode(venue.id, mode);
+  }
+
+  /// Nova privremena lozinka za gazdu koji je zaboravio svoju.
+  Future<void> resetOwnerPassword(String email, String password);
 }
 
 class SupabaseVendorApi extends VendorApi {
@@ -161,11 +232,39 @@ class SupabaseVendorApi extends VendorApi {
   @override
   Future<VendorOverview> overview() => _call(() async {
     final r = await _client.rpc('vendor_overview') as Map<String, dynamic>;
+    // Baza bez skripte za kasa način nema ovu funkciju; tada su svi isključeni.
+    var kasa = const <String, dynamic>{};
+    try {
+      kasa = await _client.rpc('vendor_kasa_modes') as Map<String, dynamic>;
+    } on PostgrestException {
+      // Nije greška za panel; prekidač tada javi da treba pokrenuti skriptu.
+    }
+    // Baza bez skripte za način rada: svi lokali rade kao obračun.
+    var modes = const <String, dynamic>{};
+    try {
+      modes = await _client.rpc('vendor_work_modes') as Map<String, dynamic>;
+    } on PostgrestException {
+      // Izbor načina rada tada javi da treba pokrenuti skriptu.
+    }
+    // Baza bez skripte za kuhinju: nijedan lokal nema kuhinju.
+    var kitchen = const <String, dynamic>{};
+    try {
+      kitchen =
+          await _client.rpc('vendor_kitchen_modes') as Map<String, dynamic>;
+    } on PostgrestException {
+      // Prekidač tada javi da treba pokrenuti skriptu.
+    }
     return VendorOverview(
       monthlyPrice: r['monthly_price'] as int,
       venues: [
         for (final v in r['venues'] as List)
-          VendorVenue.fromJson(v as Map<String, dynamic>),
+          VendorVenue.fromJson(v as Map<String, dynamic>).withModes(
+            kasaMode: kasa[v['id']] as bool? ?? false,
+            workMode: modes[v['id']] == 'kasa'
+                ? WorkMode.kasa
+                : WorkMode.obracun,
+            kitchenMode: kitchen[v['id']] as bool? ?? false,
+          ),
       ],
     );
   });
@@ -279,6 +378,60 @@ class SupabaseVendorApi extends VendorApi {
             : 'Kupac nije otvoren (greška ${e.status}): $details',
       );
     }
+  }
+
+  @override
+  Future<void> resetOwnerPassword(String email, String password) async {
+    try {
+      await _call(
+        () => _client.functions.invoke(
+          'reset-owner-password',
+          body: {'email': email, 'password': password},
+        ),
+      );
+    } on FunctionException catch (e) {
+      final details = e.details;
+      throw SankoException(
+        details is Map && details['error'] is String
+            ? details['error'] as String
+            : e.status == 404
+            ? 'Serverska funkcija reset-owner-password nije postavljena u Supabaseu.'
+            : 'Lozinka nije promijenjena (greška ${e.status}): $details',
+      );
+    }
+  }
+
+  @override
+  Future<void> setKasaMode(String venueId, bool on) async {
+    await _call(
+      () => _client.rpc(
+        'vendor_set_kasa_mode',
+        params: {'p_venue_id': venueId, 'p_on': on},
+      ),
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setKitchenMode(String venueId, bool on) async {
+    await _call(
+      () => _client.rpc(
+        'vendor_set_kitchen_mode',
+        params: {'p_venue_id': venueId, 'p_on': on},
+      ),
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setWorkMode(String venueId, WorkMode mode) async {
+    await _call(
+      () => _client.rpc(
+        'vendor_set_work_mode',
+        params: {'p_venue_id': venueId, 'p_mode': mode.name},
+      ),
+    );
+    notifyListeners();
   }
 
   @override

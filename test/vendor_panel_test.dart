@@ -140,6 +140,41 @@ class FakeVendorApi extends VendorApi {
     return 'MOST42';
   }
 
+  final passwords = <String, String>{};
+
+  @override
+  Future<void> setKasaMode(String venueId, bool on) async {
+    final i = venues.indexWhere((v) => v.id == venueId);
+    venues[i] = venues[i].withModes(kasaMode: on, workMode: venues[i].workMode);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setKitchenMode(String venueId, bool on) async {
+    final i = venues.indexWhere((v) => v.id == venueId);
+    venues[i] = venues[i].withModes(
+      kasaMode: venues[i].kasaMode,
+      workMode: venues[i].workMode,
+      kitchenMode: on,
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setWorkMode(String venueId, WorkMode mode) async {
+    final i = venues.indexWhere((v) => v.id == venueId);
+    venues[i] = venues[i].withModes(
+      kasaMode: venues[i].kasaMode,
+      workMode: mode,
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> resetOwnerPassword(String email, String password) async {
+    passwords[email] = password;
+  }
+
   @override
   Future<void> setPrice(int value) async {
     price = value;
@@ -275,6 +310,17 @@ void main() {
         .controller!
         .text;
     expect(password.length, 10);
+    // Način rada: zadano obračun (stara verzija); ovaj kafić radi kao kasa.
+    Finder inDialog(String text) => find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text(text),
+    );
+    expect(inDialog('Obračun'), findsOneWidget);
+    await tester.ensureVisible(inDialog('Kasa'));
+    await tester.tap(inDialog('Kasa'));
+    await tester.pumpAndSettle();
+    await shot('21b_prodavac_nacin_rada');
+    await tester.ensureVisible(find.text('Otvori kafić'));
     await tester.tap(find.text('Otvori kafić'));
     await tester.pumpAndSettle();
 
@@ -284,10 +330,67 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining(password), findsOneWidget);
+    expect(find.textContaining('Način rada: Kasa'), findsOneWidget);
+    expect(api.venues.last.workMode, WorkMode.kasa);
     await shot('22_prodavac_novi_kafic');
     await tester.tap(find.text('Gotovo'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Kafe Dva, Most'), findsOneWidget);
+  });
+
+  testWidgets('gazda koji je zaboravio lozinku dobija novu privremenu', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.tap(find.byTooltip('Još').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nova lozinka za gazdu'));
+    await tester.pumpAndSettle();
+    final password = tester
+        .widget<TextField>(find.widgetWithText(TextField, 'Privremena lozinka'))
+        .controller!
+        .text;
+    await tester.tap(find.text('Postavi lozinku'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lozinka je promijenjena'), findsOneWidget);
+    expect(find.textContaining(password), findsOneWidget);
+    expect(api.passwords.values.single, password);
+  });
+
+  testWidgets('superadmin uključuje lokalu više konobara u smjeni', (
+    tester,
+  ) async {
+    await pump(tester);
+    expect(find.byTooltip('Više konobara u smjeni'), findsNothing);
+    await tester.tap(find.byTooltip('Još').first);
+    await tester.pumpAndSettle();
+    await shot('23_prodavac_meni');
+    await tester.tap(find.text('Više konobara u smjeni'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Uključi'));
+    await tester.pumpAndSettle();
+    expect(api.venues.where((v) => v.kasaMode), hasLength(1));
+    expect(find.byTooltip('Više konobara u smjeni'), findsOneWidget);
+  });
+
+  testWidgets('superadmin mijenja način rada lokala', (tester) async {
+    await pump(tester);
+    expect(api.venues.first.workMode, WorkMode.obracun);
+    await tester.tap(find.byTooltip('Još').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Način rada: Obračun'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Kasa'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sačuvaj'));
+    await tester.pumpAndSettle();
+    expect(api.venues.first.workMode, WorkMode.kasa);
   });
 
   testWidgets('uplate: zbirovi i promjena cijene', (tester) async {

@@ -4,6 +4,7 @@ import '../common.dart';
 import '../theme.dart';
 import 'account.dart';
 import 'admin_session.dart';
+import 'admin_shell.dart';
 import 'izvjestaj_page.dart';
 import 'items_page.dart';
 import 'obracun_page.dart';
@@ -13,7 +14,8 @@ import 'tables_page.dart';
 import 'widgets.dart';
 import 'workers_page.dart';
 
-/// Admin panel na telefonu gazde: iste stranice kao na računaru, sa navigacijom na dnu.
+/// Admin panel na telefonu gazde: iste stranice kao na računaru, sa bočnim menijem
+/// koji se otvara dugmetom pored naslova stranice.
 class MobileAdminShell extends StatefulWidget {
   const MobileAdminShell({
     super.key,
@@ -24,7 +26,7 @@ class MobileAdminShell extends StatefulWidget {
 
   final String venueName;
 
-  /// Prijava gazde: lokal, lozinka i odjava na stranici Više; null u testovima.
+  /// Prijava gazde: lokal, lozinka i odjava u meniju; null u testovima.
   final AdminSession? session;
 
   /// Prebacuje telefon na aplikaciju za konobara; null kad to nije moguće.
@@ -38,15 +40,17 @@ class _MobileAdminShellState extends State<MobileAdminShell> {
   int _index = 0;
 
   // Stranica se učitava tek kad se prvi put otvori, pa ostaje kakva je bila
-  // (izabran dan, mjesec) dok se gazda vrti između kartica.
+  // (izabran dan, mjesec) dok gazda prelazi sa jedne na drugu.
   final _opened = <int>{0};
 
-  static const _tabs = [
-    (Icons.table_chart_outlined, Icons.table_chart, 'Obračun'),
-    (Icons.bar_chart_outlined, Icons.bar_chart, 'Izvještaj'),
-    (Icons.inventory_2_outlined, Icons.inventory_2, 'Stanje'),
-    (Icons.local_bar_outlined, Icons.local_bar, 'Artikli'),
-    (Icons.menu, Icons.menu, 'Više'),
+  static const _pages = [
+    (Icons.table_chart_outlined, 'Obračun'),
+    (Icons.bar_chart_outlined, 'Izvještaj'),
+    (Icons.insights_outlined, 'Prosjek'),
+    (Icons.inventory_2_outlined, 'Stanje'),
+    (Icons.local_bar_outlined, 'Artikli'),
+    (Icons.people_outline, 'Radnici'),
+    (Icons.table_restaurant_outlined, 'Stolovi'),
   ];
 
   Widget _page(int i) {
@@ -54,239 +58,161 @@ class _MobileAdminShellState extends State<MobileAdminShell> {
     return switch (i) {
       0 => ObracunPage(venueName: venueName),
       1 => IzvjestajPage(venueName: venueName),
-      2 => const StanjePage(),
-      3 => const ItemsPage(),
-      _ => _MorePage(
-        session: widget.session,
-        onSwitchToWaiter: widget.onSwitchToWaiter,
-      ),
+      2 => const ProsjekPage(),
+      3 => const StanjePage(),
+      4 => const ItemsPage(),
+      5 => const WorkersPage(),
+      _ => const TablesPage(),
     };
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      drawer: Drawer(
+        width: 288,
+        backgroundColor: SankoColors.navy,
+        shape: const RoundedRectangleBorder(),
+        child: Builder(
+          builder: (context) => _Menu(
+            pages: _pages,
+            index: _index,
+            session: widget.session,
+            onSwitchToWaiter: widget.onSwitchToWaiter,
+            onSelect: (i) {
+              Scaffold.of(context).closeDrawer();
+              setState(() {
+                _index = i;
+                _opened.add(i);
+              });
+            },
+          ),
+        ),
+      ),
       body: IndexedStack(
         index: _index,
         children: [
-          for (var i = 0; i < _tabs.length; i++)
+          for (var i = 0; i < _pages.length; i++)
             _opened.contains(i) ? _page(i) : const SizedBox.shrink(),
         ],
-      ),
-      bottomNavigationBar: NavigationBarTheme(
-        data: NavigationBarThemeData(
-          backgroundColor: Colors.white,
-          indicatorColor: SankoColors.brass.withValues(alpha: 0.28),
-          surfaceTintColor: Colors.transparent,
-          labelTextStyle: WidgetStateProperty.resolveWith(
-            (states) => TextStyle(
-              fontSize: 12,
-              fontWeight: states.contains(WidgetState.selected)
-                  ? FontWeight.w800
-                  : FontWeight.w600,
-              color: states.contains(WidgetState.selected)
-                  ? SankoColors.navy
-                  : SankoColors.muted,
-            ),
-          ),
-        ),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            border: Border(top: BorderSide(color: SankoColors.line)),
-          ),
-          child: NavigationBar(
-            height: 68,
-            selectedIndex: _index,
-            onDestinationSelected: (i) => setState(() {
-              _index = i;
-              _opened.add(i);
-            }),
-            destinations: [
-              for (final (icon, selected, label) in _tabs)
-                NavigationDestination(
-                  icon: Icon(icon, color: SankoColors.muted),
-                  selectedIcon: Icon(selected, color: SankoColors.navy),
-                  label: label,
-                ),
-            ],
-          ),
-        ),
       ),
     );
   }
 }
 
-/// Lokal, ostale stranice, nalog i odjava.
-class _MorePage extends StatelessWidget {
-  const _MorePage({required this.session, this.onSwitchToWaiter});
+/// Bočni meni kao na računaru: lokal, stranice, pa nalog i odjava na dnu.
+class _Menu extends StatelessWidget {
+  const _Menu({
+    required this.pages,
+    required this.index,
+    required this.onSelect,
+    this.session,
+    this.onSwitchToWaiter,
+  });
 
+  final List<(IconData, String)> pages;
+  final int index;
+  final ValueChanged<int> onSelect;
   final AdminSession? session;
   final VoidCallback? onSwitchToWaiter;
-
-  void _open(BuildContext context, Widget page) => Navigator.push(
-    context,
-    MaterialPageRoute(builder: (_) => Scaffold(body: page)),
-  );
 
   @override
   Widget build(BuildContext context) {
     final session = this.session;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const PageHeader(title: 'Više'),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-            children: [
-              if (session?.venue != null) ...[
-                VenueCard(session: session!),
-                const SizedBox(height: 16),
-              ],
-              _Group(
-                children: [
-                  _Tile(
-                    icon: Icons.insights_outlined,
-                    title: 'Prosjek',
-                    subtitle: 'Potrošnja, zaliha i neobična brojanja',
-                    onTap: () => _open(context, const ProsjekPage()),
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                Logo(size: 40),
+                SizedBox(width: 12),
+                Text(
+                  'Šanko',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.8,
                   ),
-                  _Tile(
-                    icon: Icons.people_outline,
-                    title: 'Radnici',
-                    subtitle: 'Konobari, šank i njihovi PIN-ovi',
-                    onTap: () => _open(context, const WorkersPage()),
-                  ),
-                  _Tile(
-                    icon: Icons.table_restaurant_outlined,
-                    title: 'Stolovi',
-                    subtitle: 'Za narudžbe sa stola',
-                    onTap: () => _open(context, const TablesPage()),
-                  ),
-                ],
-              ),
-              if (session != null) ...[
-                const SizedBox(height: 16),
-                _Group(
-                  children: [
-                    _Tile(
-                      icon: Icons.key_outlined,
-                      title: 'Promijeni lozinku',
-                      subtitle: session.email,
-                      onTap: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => PasswordDialog(session: session),
-                      ),
-                    ),
-                    if (onSwitchToWaiter != null)
-                      _Tile(
-                        icon: Icons.phone_android_outlined,
-                        title: 'Aplikacija za konobara',
-                        subtitle: 'Ovaj telefon koristi konobar za unos smjene',
-                        onTap: () async {
-                          final ok = await confirm(
-                            context,
-                            title: 'Prebaciti na aplikaciju za konobara?',
-                            action: 'Prebaci',
-                            content: const Text(
-                              'Bićete odjavljeni kao gazda. Konobar se prijavljuje kodom lokala i PIN-om.',
-                            ),
-                          );
-                          if (!ok) return;
-                          await session.signOut();
-                          onSwitchToWaiter!();
-                        },
-                      ),
-                    _Tile(
-                      icon: Icons.logout,
-                      title: 'Odjava',
-                      danger: true,
-                      onTap: () async {
-                        final ok = await confirm(
-                          context,
-                          title: 'Odjaviti se?',
-                          action: 'Odjavi se',
-                          content: const Text(
-                            'Za ponovnu prijavu trebaju e-mail i lozinka.',
-                          ),
-                        );
-                        if (ok) await session.signOut();
-                      },
-                    ),
-                  ],
                 ),
               ],
-            ],
+            ),
           ),
-        ),
-      ],
-    );
-  }
-}
-
-class _Group extends StatelessWidget {
-  const _Group({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          for (final (i, c) in children.indexed) ...[
-            if (i > 0) const Divider(indent: 64),
-            c,
+          if (session?.venue != null) ...[
+            const SizedBox(height: 18),
+            VenueCard(session: session!),
+          ],
+          const SizedBox(height: 20),
+          for (final (i, (icon, label)) in pages.indexed)
+            AdminNavItem(
+              icon: icon,
+              label: label,
+              selected: i == index,
+              onTap: () => onSelect(i),
+            ),
+          if (session != null) ...[
+            const SizedBox(height: 16),
+            const Divider(color: Colors.white24),
+            const SizedBox(height: 8),
+            if (onSwitchToWaiter != null)
+              AdminNavItem(
+                icon: Icons.phone_android_outlined,
+                label: 'Aplikacija za konobara',
+                selected: false,
+                onTap: () async {
+                  final ok = await confirm(
+                    context,
+                    title: 'Prebaciti na aplikaciju za konobara?',
+                    action: 'Prebaci',
+                    content: const Text(
+                      'Bićete odjavljeni kao gazda. Konobar se prijavljuje kodom lokala i PIN-om.',
+                    ),
+                  );
+                  if (!ok) return;
+                  await session.signOut();
+                  onSwitchToWaiter!();
+                },
+              ),
+            AdminNavItem(
+              icon: Icons.key_outlined,
+              label: 'Promijeni lozinku',
+              selected: false,
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (_) => PasswordDialog(session: session),
+              ),
+            ),
+            AdminNavItem(
+              icon: Icons.logout,
+              label: 'Odjava',
+              selected: false,
+              onTap: () async {
+                final ok = await confirm(
+                  context,
+                  title: 'Odjaviti se?',
+                  action: 'Odjavi se',
+                  content: const Text(
+                    'Za ponovnu prijavu trebaju e-mail i lozinka.',
+                  ),
+                );
+                if (ok) await session.signOut();
+              },
+            ),
+            if (session.email != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                child: Text(
+                  session.email!,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white60, fontSize: 13),
+                ),
+              ),
           ],
         ],
       ),
-    );
-  }
-}
-
-class _Tile extends StatelessWidget {
-  const _Tile({
-    required this.icon,
-    required this.title,
-    required this.onTap,
-    this.subtitle,
-    this.danger = false,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final VoidCallback onTap;
-  final bool danger;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = danger
-        ? Theme.of(context).colorScheme.error
-        : SankoColors.ink;
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      leading: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          color: danger ? color.withValues(alpha: 0.1) : SankoColors.paper,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(icon, size: 20, color: danger ? color : SankoColors.navy),
-      ),
-      title: Text(
-        title,
-        style: TextStyle(fontWeight: FontWeight.w700, color: color),
-      ),
-      subtitle: subtitle == null
-          ? null
-          : Text(subtitle!, style: const TextStyle(color: SankoColors.muted)),
-      trailing: danger
-          ? null
-          : const Icon(Icons.chevron_right, color: SankoColors.muted),
-      onTap: onTap,
     );
   }
 }

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/errors.dart';
 import '../../vendor/vendor_api.dart';
 import '../admin/widgets.dart';
 import '../common.dart';
@@ -422,6 +423,63 @@ class _VenueRow extends StatelessWidget {
     );
   }
 
+  Future<void> _toggleKasa(BuildContext context) async {
+    final api = VendorScope.of(context);
+    final on = !venue.kasaMode;
+    final ok = await confirm(
+      context,
+      title: on
+          ? '${venue.name}: više konobara u smjeni?'
+          : '${venue.name}: jedan konobar u smjeni?',
+      action: on ? 'Uključi' : 'Isključi',
+      content: Text(
+        on
+            ? 'Smjenu otvara šef smjene (gazda ih označi u Radnicima); ostali '
+                  'konobari uđu u njegovu smjenu i kucaju narudžbe. Stanje i pare '
+                  'na kraju smjene sređuje samo šef. Radi u oba načina rada.\n\n'
+                  'Konobari trebaju novu verziju aplikacije.'
+            : 'Lokal se vraća na rad sa jednim konobarom: smjenu vodi jedan '
+                  'konobar. Način rada ostaje isti.',
+      ),
+    );
+    if (!ok || !context.mounted) return;
+    await guard(context, () => api.setKasaMode(venue.id, on));
+  }
+
+  Future<void> _toggleKitchen(BuildContext context) async {
+    final api = VendorScope.of(context);
+    final on = !venue.kitchenMode;
+    final ok = await confirm(
+      context,
+      title: on
+          ? '${venue.name}: uključiti kuhinju?'
+          : '${venue.name}: isključiti kuhinju?',
+      action: on ? 'Uključi' : 'Isključi',
+      content: Text(
+        on
+            ? 'Gazda u Artiklima dodaje jela i namirnice, konobari kucaju jela, '
+                  'a iznos kuhinje se računa iz narudžbi.\n\n'
+                  'Prije uključivanja svi uređaji lokala (telefoni konobara i '
+                  'aplikacija gazde) moraju imati novu verziju; stara ne zna za '
+                  'jela i pala bi.'
+            : 'Jela nestaju iz menija konobara, a iznos kuhinje se opet upisuje '
+                  'ručno na kraju smjene. Jela i namirnice ostaju sačuvani.',
+      ),
+    );
+    if (!ok || !context.mounted) return;
+    await guard(context, () => api.setKitchenMode(venue.id, on));
+  }
+
+  Future<void> _changeWorkMode(BuildContext context) async {
+    final api = VendorScope.of(context);
+    final mode = await showDialog<WorkMode>(
+      context: context,
+      builder: (_) => _WorkModeDialog(venue: venue),
+    );
+    if (mode == null || mode == venue.workMode || !context.mounted) return;
+    await guard(context, () => api.setWorkMode(venue.id, mode));
+  }
+
   @override
   Widget build(BuildContext context) {
     const muted = TextStyle(color: SankoColors.muted, fontSize: 13);
@@ -449,6 +507,19 @@ class _VenueRow extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     _StatusPill(venue: venue),
+                    const SizedBox(width: 6),
+                    Tag(venue.workMode.label),
+                    if (venue.kasaMode) ...[
+                      const SizedBox(width: 6),
+                      const Tooltip(
+                        message: 'Više konobara u smjeni',
+                        child: Icon(
+                          Icons.groups_outlined,
+                          size: 18,
+                          color: SankoColors.muted,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 3),
@@ -508,24 +579,164 @@ class _VenueRow extends StatelessWidget {
                 builder: (_) => _SetDateDialog(venue: venue),
               ),
               'lock' => _lockNow(context),
+              'kasa' => _toggleKasa(context),
+              'kitchen' => _toggleKitchen(context),
+              'mode' => _changeWorkMode(context),
+              'password' => showDialog<void>(
+                context: context,
+                builder: (_) => _OwnerPasswordDialog(venue: venue),
+              ),
               _ => showDialog<void>(
                 context: context,
                 builder: (_) => _AddVenueDialog(venue: venue),
               ),
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'date', child: Text('Postavi datum')),
-              PopupMenuItem(value: 'lock', child: Text('Zaključaj odmah')),
-              PopupMenuItem(
-                value: 'venue',
-                child: Text('Dodaj lokal ovoj firmi'),
+            itemBuilder: (_) => [
+              const _MenuHeader('Pretplata'),
+              const _MenuRow(
+                value: 'date',
+                icon: Icons.event_outlined,
+                text: 'Postavi datum',
               ),
+              const _MenuRow(
+                value: 'lock',
+                icon: Icons.lock_outline,
+                text: 'Zaključaj odmah',
+              ),
+              const PopupMenuDivider(),
+              const _MenuHeader('Lokal'),
+              _MenuRow(
+                value: 'mode',
+                icon: Icons.point_of_sale_outlined,
+                text: 'Način rada: ${venue.workMode.label}',
+                subtitle: venue.workMode == WorkMode.kasa
+                    ? 'Narudžbe skidaju robu sa stanja'
+                    : 'Roba se broji na kraju smjene',
+              ),
+              _MenuRow(
+                value: 'kasa',
+                icon: Icons.groups_outlined,
+                text: 'Više konobara u smjeni',
+                subtitle: venue.kasaMode
+                    ? 'Uključeno: šef smjene vodi smjenu'
+                    : 'Isključeno: jedan konobar vodi smjenu',
+                trailing: IgnorePointer(
+                  child: Switch(value: venue.kasaMode, onChanged: (_) {}),
+                ),
+              ),
+              _MenuRow(
+                value: 'kitchen',
+                icon: Icons.restaurant_outlined,
+                text: 'Kuhinja',
+                subtitle: venue.kitchenMode
+                    ? 'Uključeno: jela i namirnice po normativu'
+                    : 'Isključeno: iznos kuhinje se upisuje ručno',
+                trailing: IgnorePointer(
+                  child: Switch(value: venue.kitchenMode, onChanged: (_) {}),
+                ),
+              ),
+              const _MenuRow(
+                value: 'venue',
+                icon: Icons.add_business_outlined,
+                text: 'Dodaj lokal ovoj firmi',
+              ),
+              if (venue.ownerEmails.isNotEmpty) ...[
+                const PopupMenuDivider(),
+                const _MenuHeader('Gazda'),
+                const _MenuRow(
+                  value: 'password',
+                  icon: Icons.key_outlined,
+                  text: 'Nova lozinka za gazdu',
+                ),
+              ],
             ],
           ),
         ],
       ),
     );
   }
+}
+
+/// Naslov grupe u meniju kafića.
+class _MenuHeader extends PopupMenuEntry<String> {
+  const _MenuHeader(this.text);
+
+  final String text;
+
+  @override
+  double get height => 32;
+
+  @override
+  bool represents(String? value) => false;
+
+  @override
+  State<_MenuHeader> createState() => _MenuHeaderState();
+}
+
+class _MenuHeaderState extends State<_MenuHeader> {
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Text(
+        widget.text.toUpperCase(),
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+          color: SankoColors.muted,
+        ),
+      ),
+    );
+  }
+}
+
+/// Stavka menija kafića: ikonica, tekst, po želji opis i prekidač desno.
+class _MenuRow extends PopupMenuItem<String> {
+  const _MenuRow({
+    required String super.value,
+    required this.icon,
+    required this.text,
+    this.subtitle,
+    this.trailing,
+  }) : super(child: null);
+
+  final IconData icon;
+  final String text;
+  final String? subtitle;
+  final Widget? trailing;
+
+  @override
+  double get height => subtitle == null ? 44 : 58;
+
+  @override
+  Widget? get child => SizedBox(
+    width: 300,
+    child: Row(
+      children: [
+        Icon(icon, size: 20, color: SankoColors.muted),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(text, style: const TextStyle(fontSize: 14)),
+              if (subtitle != null)
+                Text(
+                  subtitle!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: SankoColors.muted,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        ?trailing,
+      ],
+    ),
+  );
 }
 
 class _ExtendDialog extends StatefulWidget {
@@ -713,6 +924,132 @@ class _SetDateDialogState extends State<_SetDateDialog> {
   }
 }
 
+/// Gazda je zaboravio lozinku: prodavac postavlja novu privremenu i predaje mu je.
+class _OwnerPasswordDialog extends StatefulWidget {
+  const _OwnerPasswordDialog({required this.venue});
+
+  final VendorVenue venue;
+
+  @override
+  State<_OwnerPasswordDialog> createState() => _OwnerPasswordDialogState();
+}
+
+class _OwnerPasswordDialogState extends State<_OwnerPasswordDialog> {
+  late String _email = widget.venue.ownerEmails.first;
+  final _password = TextEditingController(text: generatePassword());
+  bool _busy = false;
+  bool _done = false;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final api = VendorScope.of(context);
+    setState(() => _busy = true);
+    final ok = await guard(
+      context,
+      () => api.resetOwnerPassword(_email, _password.text),
+    );
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _done = ok;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_done) return _saved();
+    final emails = widget.venue.ownerEmails;
+    return AlertDialog(
+      title: const Text('Nova lozinka za gazdu'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Stara lozinka prestaje važiti. Gazda se prijavljuje novom i '
+              'odmah je mijenja dugmetom Promijeni lozinku.',
+            ),
+            const SizedBox(height: 14),
+            if (emails.length > 1)
+              DropdownButtonFormField<String>(
+                initialValue: _email,
+                decoration: const InputDecoration(labelText: 'Gazda'),
+                items: [
+                  for (final e in emails)
+                    DropdownMenuItem(value: e, child: Text(e)),
+                ],
+                onChanged: (e) => setState(() => _email = e ?? _email),
+              )
+            else
+              Text(_email, style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _password,
+              decoration: InputDecoration(
+                labelText: 'Privremena lozinka',
+                suffixIcon: IconButton(
+                  tooltip: 'Nova lozinka',
+                  icon: const Icon(Icons.refresh),
+                  onPressed: () => _password.text = generatePassword(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Odustani'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _save,
+          child: const Text('Postavi lozinku'),
+        ),
+      ],
+    );
+  }
+
+  Widget _saved() {
+    final text =
+        'Šanko, nova lozinka za $_email: ${_password.text}\n'
+        'Nakon prijave je promijenite dugmetom Promijeni lozinku.';
+    return AlertDialog(
+      title: const Text('Lozinka je promijenjena'),
+      content: SizedBox(
+        width: 420,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: SankoColors.paper,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: SelectableText(text, style: const TextStyle(height: 1.5)),
+        ),
+      ),
+      actions: [
+        TextButton.icon(
+          icon: const Icon(Icons.copy, size: 18),
+          label: const Text('Kopiraj'),
+          onPressed: () => Clipboard.setData(ClipboardData(text: text)),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Gotovo'),
+        ),
+      ],
+    );
+  }
+}
+
 class _AddVenueDialog extends StatefulWidget {
   const _AddVenueDialog({required this.venue});
 
@@ -724,6 +1061,7 @@ class _AddVenueDialog extends StatefulWidget {
 
 class _AddVenueDialogState extends State<_AddVenueDialog> {
   final _name = TextEditingController();
+  WorkMode _mode = WorkMode.obracun;
   String? _code;
 
   @override
@@ -737,10 +1075,14 @@ class _AddVenueDialogState extends State<_AddVenueDialog> {
     final code = _code;
     return AlertDialog(
       title: Text('Novi lokal za ${widget.venue.orgName}'),
+      scrollable: true,
       content: SizedBox(
-        width: 380,
+        width: 420,
         child: code != null
-            ? Text('Lokal je dodan. Kod za telefone konobara: $code')
+            ? Text(
+                'Lokal je dodan (način rada: ${_mode.label}). '
+                'Kod za telefone konobara: $code',
+              )
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -750,6 +1092,11 @@ class _AddVenueDialogState extends State<_AddVenueDialog> {
                     decoration: const InputDecoration(
                       labelText: 'Naziv lokala',
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  _WorkModePicker(
+                    value: _mode,
+                    onChanged: (m) => setState(() => _mode = m),
                   ),
                   const SizedBox(height: 10),
                   const Text(
@@ -769,14 +1116,14 @@ class _AddVenueDialogState extends State<_AddVenueDialog> {
             onPressed: () async {
               final api = VendorScope.of(context);
               late String created;
-              final ok = await guard(
-                context,
-                () async => created = await api.addVenue(
+              final ok = await guard(context, () async {
+                created = await api.addVenue(
                   widget.venue.orgId,
                   _name.text,
                   _addMonths(_today(), 1),
-                ),
-              );
+                );
+                await api.setWorkModeByCode(created, _mode);
+              });
               if (ok && mounted) setState(() => _code = created);
             },
             child: const Text('Dodaj lokal'),
@@ -807,8 +1154,12 @@ class _NewCustomerDialogState extends State<_NewCustomerDialog> {
   final _password = TextEditingController(text: generatePassword());
   late final _amount = TextEditingController(text: fmtMoney(widget.price));
   int _months = 1;
+  WorkMode _mode = WorkMode.obracun;
   bool _busy = false;
   String? _code;
+
+  /// Kafić je otvoren, ali način rada nije postavljen (npr. nema skripte na serveru).
+  String? _modeError;
 
   @override
   void dispose() {
@@ -839,10 +1190,19 @@ class _NewCustomerDialogState extends State<_NewCustomerDialog> {
         note: 'Prvih $_months mj.',
       ),
     );
+    String? modeError;
+    if (ok) {
+      try {
+        await api.setWorkModeByCode(code, _mode);
+      } on SankoException catch (e) {
+        modeError = e.message;
+      }
+    }
     if (!mounted) return;
     setState(() {
       _busy = false;
       if (ok) _code = code;
+      _modeError = modeError;
     });
   }
 
@@ -852,6 +1212,7 @@ class _NewCustomerDialogState extends State<_NewCustomerDialog> {
     if (code != null) return _created(code);
     return AlertDialog(
       title: const Text('Novi kafić'),
+      scrollable: true,
       content: SizedBox(
         width: 460,
         child: Column(
@@ -910,6 +1271,11 @@ class _NewCustomerDialogState extends State<_NewCustomerDialog> {
                 suffixText: 'KM',
               ),
             ),
+            const SizedBox(height: 16),
+            _WorkModePicker(
+              value: _mode,
+              onChanged: (m) => setState(() => _mode = m),
+            ),
           ],
         ),
       ),
@@ -931,7 +1297,8 @@ class _NewCustomerDialogState extends State<_NewCustomerDialog> {
     final text =
         'Šanko, pristup za ${_org.text.trim()}, ${_venue.text.trim()}\n'
         'Admin panel: e-mail ${_email.text.trim()}, privremena lozinka ${_password.text}\n'
-        'Kod lokala za telefone konobara: $code';
+        'Kod lokala za telefone konobara: $code\n'
+        'Način rada: ${_mode.label}';
     return AlertDialog(
       title: const Text('Kafić je otvoren'),
       content: SizedBox(
@@ -954,6 +1321,14 @@ class _NewCustomerDialogState extends State<_NewCustomerDialog> {
               ),
               child: SelectableText(text, style: const TextStyle(height: 1.5)),
             ),
+            if (_modeError case final error?) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Način rada nije postavljen ($error). Postavite ga u meniju '
+                'lokala (⋮ → Način rada).',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
           ],
         ),
       ),
@@ -966,6 +1341,156 @@ class _NewCustomerDialogState extends State<_NewCustomerDialog> {
         FilledButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Gotovo'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Izbor načina rada: dvije kartice, izabrana je uokvirena.
+class _WorkModePicker extends StatelessWidget {
+  const _WorkModePicker({required this.value, required this.onChanged});
+
+  final WorkMode value;
+  final ValueChanged<WorkMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Način rada',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+        ),
+        const SizedBox(height: 8),
+        for (final mode in WorkMode.values) ...[
+          if (mode != WorkMode.values.first) const SizedBox(height: 8),
+          _ModeOption(
+            mode: mode,
+            selected: mode == value,
+            onTap: () => onChanged(mode),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ModeOption extends StatelessWidget {
+  const _ModeOption({
+    required this.mode,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final WorkMode mode;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? SankoColors.navy.withValues(alpha: 0.05) : Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? SankoColors.navy : SankoColors.line,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                color: selected ? SankoColors.navy : SankoColors.muted,
+              ),
+              const SizedBox(width: 10),
+              Icon(
+                mode == WorkMode.kasa
+                    ? Icons.point_of_sale_outlined
+                    : Icons.fact_check_outlined,
+                color: SankoColors.ink,
+                size: 22,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      mode.label,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      mode.description,
+                      style: const TextStyle(
+                        color: SankoColors.muted,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Promjena načina rada postojećeg lokala.
+class _WorkModeDialog extends StatefulWidget {
+  const _WorkModeDialog({required this.venue});
+
+  final VendorVenue venue;
+
+  @override
+  State<_WorkModeDialog> createState() => _WorkModeDialogState();
+}
+
+class _WorkModeDialogState extends State<_WorkModeDialog> {
+  late WorkMode _mode = widget.venue.workMode;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      scrollable: true,
+      title: Text('${widget.venue.name}: način rada'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _WorkModePicker(
+              value: _mode,
+              onChanged: (m) => setState(() => _mode = m),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Mijenja se samo kad lokal nema otvorenu smjenu. Konobari trebaju '
+              'novu verziju aplikacije.',
+              style: TextStyle(color: SankoColors.muted, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Odustani'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _mode),
+          child: const Text('Sačuvaj'),
         ),
       ],
     );

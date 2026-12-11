@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sanko/app.dart';
+import 'package:sanko/data/kasa.dart';
 import 'package:sanko/data/models.dart';
 import 'package:sanko/data/repository.dart';
 import 'package:sanko/ui/admin/mobile_shell.dart';
@@ -47,10 +48,68 @@ Future<void> _shot(String name) async {
   );
 }
 
+/// Narudžbe postoje samo na serveru; ovdje je statistika konobara izmišljena.
+class _StatsRepo extends Repository {
+  _StatsRepo(super.db, {super.now});
+
+  @override
+  Future<WorkerStats> workerStats(
+    String workerId,
+    DateTime from,
+    DateTime to,
+  ) async => WorkerStats(
+    sold: 184350,
+    orders: 412,
+    cancelled: 3,
+    cancelledAmount: 1250,
+    venueSold: 402000,
+    shifts: 14,
+    days: {
+      for (var d = 1; d <= 20; d++)
+        DateTime(from.year, from.month, d): d % 7 == 0
+            ? 0
+            : 6000 + d * 731 % 9000,
+    },
+    hours: {
+      for (final (h, v) in [
+        (7, 2100),
+        (8, 6400),
+        (9, 9800),
+        (10, 8200),
+        (11, 5400),
+        (12, 4100),
+        (13, 3600),
+        (14, 3900),
+        (15, 4800),
+        (16, 6100),
+        (17, 7900),
+        (18, 9100),
+        (19, 10400),
+        (20, 9900),
+        (21, 7300),
+        (22, 4200),
+        (23, 1500),
+      ])
+        h: v * 10,
+    },
+    items: const [
+      WorkerItem(itemId: 'a', name: 'KAFA', qty: 642, amount: 128400),
+      WorkerItem(itemId: 'b', name: 'TOČENO', qty: 188, amount: 56400),
+      WorkerItem(itemId: 'c', name: 'KOLA', qty: 121, amount: 36300),
+      WorkerItem(itemId: 'd', name: 'KAPUCINO', qty: 96, amount: 24000),
+      WorkerItem(itemId: 'e', name: 'ĐUS', qty: 74, amount: 22200),
+      WorkerItem(itemId: 'f', name: 'RED BULL', qty: 41, amount: 20500),
+      WorkerItem(itemId: 'g', name: 'SARAJEVSKO', qty: 37, amount: 11100),
+      WorkerItem(itemId: 'h', name: 'SPRITE', qty: 22, amount: 6600),
+      WorkerItem(itemId: 'i', name: 'VODA', qty: 18, amount: 3600),
+    ],
+  );
+}
+
 /// Lokal sa tri smjene danas: Amra sa manjkom, Bakir tačno, i Amrina otvorena smjena.
 Future<Repository> _seed(Database db) async {
   var now = DateTime.now().copyWith(hour: 7, minute: 0);
-  final repo = Repository(db, now: () => now);
+  final repo = _StatsRepo(db, now: () => now);
   await repo.addWorker(name: 'Amra', pin: '1111');
   await repo.addWorker(name: 'Bakir', pin: '2222');
   await repo.seedDemoItems();
@@ -190,6 +249,15 @@ void main() {
       await settle();
     }
 
+    // Stranice se biraju u bočnom meniju, kao na računaru.
+    Future<void> go(String page) async {
+      await tester.tap(find.byTooltip('Meni'));
+      await settle();
+      await tap(
+        find.descendant(of: find.byType(Drawer), matching: find.text(page)),
+      );
+    }
+
     await tester.pumpWidget(
       SankoMaterialApp(
         builder: (context, child) => AdminScope(data: repo, child: child!),
@@ -202,7 +270,7 @@ void main() {
     expect(find.text('Obračun'), findsWidgets);
     expect(find.textContaining('još nije zaključena'), findsOneWidget);
     await _shot('01_obracun_dan');
-    await tap(find.textContaining('Smjena 1, Amra'));
+    await tap(find.text('Smjena 1'));
     expect(find.text('Manjak 10,00 KM'), findsOneWidget);
     expect(find.text('SPRITE'), findsOneWidget);
     await _shot('02_obracun_smjena');
@@ -218,14 +286,14 @@ void main() {
     await _shot('04_ispravka_dijalog');
     await tap(find.text('Odustani'));
 
-    await tap(find.textContaining('Smjena 3, Amra'));
+    await tap(find.text('Smjena 3'));
     await tap(find.text('Zaključi smjenu').first);
     await withKeyboard();
     await _shot('05_zakljucenje_dijalog');
     await tap(find.text('Odustani'));
 
     // Izvještaj.
-    await tap(find.text('Izvještaj'));
+    await go('Izvještaj');
     await _shot('06_izvjestaj');
     await scrollTo(find.text('Po konobaru'));
     await scrollTo(find.text('Bakir'));
@@ -233,13 +301,13 @@ void main() {
     await _shot('07_izvjestaj_konobar');
 
     // Stanje nakon zadnje zaključene smjene.
-    await tap(find.text('Stanje'));
+    await go('Stanje');
     expect(find.textContaining('Ostalo nakon smjene'), findsOneWidget);
     expect(find.text('KOLA'), findsOneWidget);
     await _shot('08_stanje');
 
     // Artikli i dijalog artikla.
-    await tap(find.text('Artikli'));
+    await go('Artikli');
     expect(find.text('KAFA'), findsWidgets);
     await _shot('09_artikli');
     await tap(find.text('KOLA').first);
@@ -248,21 +316,47 @@ void main() {
     await _shot('10_artikal_dijalog');
     await tap(find.text('Odustani'));
 
-    // Više: Prosjek, Radnici, Stolovi.
-    await tap(find.text('Više'));
-    await _shot('11_vise');
-    await tap(find.text('Prosjek'));
+    // Gazda dodaje robu koja je stigla; sabira se sa stanjem.
+    await tap(
+      find.descendant(
+        of: find
+            .ancestor(of: find.text('KOLA').first, matching: find.byType(Row))
+            .first,
+        matching: find.byTooltip('Dodaj na stanje'),
+      ),
+    );
+    expect(find.text('Koliko je stiglo (komada)'), findsOneWidget);
+    await _shot('10b_dodaj_na_stanje');
+    await tap(find.text('Odustani'));
+
+    // Bočni meni: Prosjek, Radnici, Stolovi.
+    await tester.tap(find.byTooltip('Meni'));
+    await settle();
+    await _shot('11_meni');
+    await tap(
+      find.descendant(of: find.byType(Drawer), matching: find.text('Prosjek')),
+    );
     expect(find.textContaining('Zadnjih 30 dana:'), findsOneWidget);
     await _shot('12_prosjek');
-    await tap(find.byType(BackButton));
-    await tap(find.text('Radnici'));
+    await go('Radnici');
     expect(find.text('Bakir'), findsOneWidget);
     await _shot('13_radnici');
+
+    // Statistika konobara: klik na ime.
+    await tap(find.text('Statistika').first);
+    expect(find.text('Prodao iz narudžbi'), findsOneWidget);
+    expect(find.text('1.843,50 KM'), findsOneWidget);
+    expect(find.text('Manjak u predaji'), findsOneWidget);
+    await _shot('13b_statistika_konobara');
+    await scrollTo(find.text('Smjene koje je vodio'));
+    expect(find.textContaining('manjak 10,00'), findsOneWidget);
+    await _shot('13c_statistika_konobara_dalje');
+    await tap(find.byType(BackButton));
     await tap(find.text('Novi radnik'));
     await withKeyboard();
     await _shot('14_radnik_dijalog');
     await tap(find.text('Odustani'));
-    await tap(find.byType(BackButton));
+    await go('Stolovi');
     expect(find.text('Obavještenja'), findsNothing, reason: 'za sada skriveno');
   });
 

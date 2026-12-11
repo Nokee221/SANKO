@@ -8,10 +8,15 @@ int? purchaseOf({
   required ItemKind kind,
   required int portion,
   required int? cost,
+  ItemUnit unit = ItemUnit.g,
 }) {
   if (cost == null) return null;
   if (kind == ItemKind.counter) {
     return (consumed * portion * cost / 1000).round();
+  }
+  // Namirnica na komad ima cijenu komada, inače 1 kg ili 1 l.
+  if (kind == ItemKind.namirnica) {
+    return (consumed * cost / (unit == ItemUnit.kom ? 1 : 1000)).round();
   }
   return consumed * cost;
 }
@@ -75,6 +80,7 @@ class ObracunLine {
               kind: kind,
               portion: portion,
               cost: cost,
+              unit: unit,
             ),
     );
   }

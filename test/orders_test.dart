@@ -5,8 +5,10 @@ import 'package:sanko/data/orders.dart';
 import 'package:sanko/data/repository.dart';
 import 'package:sanko/sync/waiter_sync.dart';
 import 'package:sanko/ui/format.dart';
+import 'package:sanko/ui/waiter/item_tile.dart';
 import 'package:sanko/waiter_app.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:uuid/uuid.dart';
 
 import 'support/fake_backend.dart';
 import 'support/shots.dart';
@@ -35,6 +37,8 @@ void main() {
       phoneDb = await openTestDb(isolate: false);
       phone = Repository(phoneDb);
       backend = FakeBackend(server, serverDb, orders: orders);
+      // Narudžbe skidaju sa stanja samo u načinu rada kasa.
+      backend.kasa.salesFromOrders = true;
       sync = WaiterSync(phone, backend, autoSync: false);
       await sync.init();
       await sync.setVenueCode(testVenueCode);
@@ -57,9 +61,7 @@ void main() {
     String pin, {
     bool orders = true,
   }) async {
-    await tester.pumpWidget(
-      WaiterApp(repo: phone, sync: sync, orders: orders),
-    );
+    await tester.pumpWidget(WaiterApp(repo: phone, sync: sync, orders: orders));
     await tester.pumpAndSettle();
     for (final d in pin.split('')) {
       await tapText(tester, d);
@@ -77,6 +79,10 @@ void main() {
     await tester.runAsync(() async {
       final amra = FakeBackend(server, serverDb, orders: orders);
       await amra.login(testVenueCode, '1111');
+      // Način rada kasa: narudžba ide u otvorenu smjenu; Amra je otvori ako nema.
+      if (await server.openShift() == null) {
+        await amra.startShift(const Uuid().v4());
+      }
       final ids = {for (final i in await server.items()) i.name: i.id};
       final tableId = table == null
           ? null
@@ -100,13 +106,13 @@ void main() {
     await login(tester, '1111');
 
     // Bez započete smjene nema ni narudžbe ni obračuna.
-    expect(find.text('NARUDŽBA'), findsNothing);
+    expect(find.text('Nova narudžba'), findsNothing);
     await shot('30_pocetak_smjene');
     await tapText(tester, 'Započni smjenu');
-    expect(find.text('NARUDŽBA'), findsOneWidget);
+    expect(find.text('Nova narudžba'), findsOneWidget);
     await shot('31_konobar_pocetna');
-    expect(find.text('OBRAČUN'), findsOneWidget);
-    await tapText(tester, 'NARUDŽBA');
+    expect(find.text('Obračun'), findsOneWidget);
+    await tapText(tester, 'Nova narudžba');
     expect(find.text('Izaberite sto'), findsOneWidget);
     expect(find.text('Bez stola'), findsOneWidget);
     await shot('32_izbor_stola');
@@ -166,20 +172,193 @@ void main() {
     expect(orders, hasLength(2));
 
     await tapText(tester, 'Moje');
-    expect(find.text('Danas 2 narudžbe · ${fmtKm(1150)}'), findsOneWidget);
-    expect(find.text('Šank sprema'), findsNWidgets(2));
+    expect(find.text('U toku (2)'), findsOneWidget);
+    expect(find.text('Čeka na šanku'), findsNWidgets(2));
     await shot('34_moje_narudzbe');
   });
+
+  testWidgets(
+    'Bug 19: moja prodaja zbraja po artiklu, a storno je pod Gotove/storno',
+    (tester) async {
+      await setUpPhone(tester);
+      await login(tester, '1111');
+      await tapText(tester, 'Započni smjenu');
+      await tapText(tester, 'Nova narudžba');
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'KOLA');
+      await tapText(tester, 'KOLA');
+      await tapText(tester, 'Naruči · 2 kom · ${fmtKm(700)}');
+      await tapText(tester, 'KOLA');
+      await tapText(tester, 'Naruči · 1 kom · ${fmtKm(350)}');
+      // Šank je prvu narudžbu završio.
+      orders[0] = orders[0].copyWith(doneAt: () => DateTime.now());
+
+      await tapText(tester, 'Moje');
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(find.text('U toku (1)'), findsOneWidget);
+      expect(find.text('Gotove (1)'), findsOneWidget);
+
+      await tapText(tester, 'Moja prodaja');
+      expect(find.text('KOLA'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text(fmtKm(1050)), findsOneWidget);
+      await shot('38_moja_prodaja');
+
+      // Druga KOLA je greška: storno sa razlogom.
+      await tapText(tester, 'U toku (1)');
+      await tapText(tester, 'Storniraj');
+      expect(find.text('Storniraj'), findsNWidgets(2));
+      final button = find.widgetWithText(FilledButton, 'Storniraj');
+      expect(
+        tester.widget<FilledButton>(button).onPressed,
+        isNull,
+        reason: 'bez razloga nema storna',
+      );
+      await tapText(tester, 'Pogrešno ukucano');
+      await shot('39_storno');
+      await tester.tap(button);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(orders[1].isCancelled, isTrue);
+      expect(orders[1].cancelReason, 'Pogrešno ukucano');
+      expect(find.text('U toku (0)'), findsOneWidget);
+      expect(find.text('Gotove (2)'), findsOneWidget);
+
+      await tapText(tester, 'Moja prodaja');
+      expect(find.text('2'), findsOneWidget);
+      expect(find.text(fmtKm(700)), findsOneWidget);
+      expect(find.textContaining('Stornirano: 1 narudžba'), findsOneWidget);
+
+      // STANJE: prodano je samo 2 KOLE, treća se vratila na stanje.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Obračun');
+      await tapText(tester, 'Stanje');
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+      }
+      final kola = find.ancestor(
+        of: find.text('KOLA'),
+        matching: find.byType(ItemTile),
+      );
+      expect(
+        find.descendant(of: kola, matching: find.text('2')),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('lokal bez stolova kuca odmah artikle', (tester) async {
     await setUpPhone(tester);
     await login(tester, '1111');
     await tapText(tester, 'Započni smjenu');
-    await tapText(tester, 'NARUDŽBA');
+    await tapText(tester, 'Nova narudžba');
     expect(find.text('Izaberite sto'), findsNothing);
     await tapText(tester, 'KOLA');
     await tapText(tester, 'Naruči · 1 kom · ${fmtKm(350)}');
     expect(find.text('Poslano na šank: Narudžba 1'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Bug 17: artikal kojeg nema na stanju ne može se naručiti, a poslije narudžbe posivi',
+    (tester) async {
+      await setUpPhone(tester);
+      await tester.runAsync(() async {
+        await server.addItem(
+          name: 'LIMUNADA',
+          kind: ItemKind.stock,
+          price: 300,
+          initialQty: 0,
+        );
+        await server.addItem(
+          name: 'GUSTI SOK',
+          kind: ItemKind.stock,
+          price: 300,
+          initialQty: 1,
+        );
+      });
+      await login(tester, '1111');
+      await tapText(tester, 'Započni smjenu');
+      await tapText(tester, 'Nova narudžba');
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text('LIMUNADA'), 200);
+      expect(find.text('Nema na stanju'), findsOneWidget);
+      await tapText(tester, 'LIMUNADA');
+      expect(find.text('LIMUNADA: nema na stanju.'), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.text('GUSTI SOK'), 200);
+      await tapText(tester, 'GUSTI SOK');
+      await tapText(tester, 'GUSTI SOK');
+      expect(find.text('GUSTI SOK: na stanju je još samo 1.'), findsOneWidget);
+      expect(find.text('Naruči · 1 kom · ${fmtKm(300)}'), findsOneWidget);
+
+      // Bug 17: poslije narudžbe pločica odmah posivi.
+      await tapText(tester, 'Naruči · 1 kom · ${fmtKm(300)}');
+      await tester.scrollUntilVisible(find.text('GUSTI SOK'), 200);
+      expect(find.text('Nema na stanju'), findsNWidgets(2));
+    },
+  );
+
+  testWidgets('STANJE odmah pokaže naručeno, a artikli bez narudžbe 0', (
+    tester,
+  ) async {
+    await setUpPhone(tester);
+    await login(tester, '1111');
+    await tapText(tester, 'Započni smjenu');
+    await tapText(tester, 'Nova narudžba');
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    await tapText(tester, 'KOLA');
+    await tapText(tester, 'KOLA');
+    await tapText(tester, 'Naruči · 2 kom · ${fmtKm(700)}');
+    expect(find.text('Poslano na šank: Narudžba 1'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Obračun');
+    await tapText(tester, 'Stanje');
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+    }
+    final kola = find.ancestor(
+      of: find.text('KOLA'),
+      matching: find.byType(ItemTile),
+    );
+    expect(find.descendant(of: kola, matching: find.text('2')), findsOneWidget);
+    final sprite = find.ancestor(
+      of: find.text('SPRITE'),
+      matching: find.byType(ItemTile),
+    );
+    expect(
+      find.descendant(of: sprite, matching: find.text('0')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Još '), findsNothing);
+  });
+
+  testWidgets('iz obračuna konobar se vraća na narudžbu', (tester) async {
+    await setUpPhone(tester);
+    await login(tester, '1111');
+    await tapText(tester, 'Započni smjenu');
+    await tapText(tester, 'Obračun');
+    expect(find.text('Rashod'), findsOneWidget);
+    await tester.tap(find.byTooltip('Nazad na narudžbu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nova narudžba'), findsOneWidget);
+    expect(find.text('Rashod'), findsNothing);
   });
 
   testWidgets('šank vidi narudžbe, otvara ih i povlačenjem završava', (
@@ -197,7 +376,7 @@ void main() {
     await placeFromOtherPhone(tester, 'n2', items: {'ČAJ': 1});
 
     await login(tester, '2222');
-    expect(find.text('NARUDŽBA'), findsNothing, reason: 'šank ne kuca');
+    expect(find.text('Nova narudžba'), findsNothing, reason: 'šank ne kuca');
     expect(find.text('Šank · 2 narudžbe čekaju'), findsOneWidget);
     expect(find.text('Sto 2'), findsOneWidget);
     expect(find.text('Narudžba 2'), findsOneWidget);
@@ -233,15 +412,91 @@ void main() {
     expect(find.text('Šank · 3 narudžbe čekaju'), findsOneWidget);
   });
 
-  testWidgets('na računaru bez narudžbi i konobar i šank idu na obračun', (
+  // Bugovi 11 i 13 iz izvještaja 07.12.2026.
+  testWidgets(
+    'Bug 11 i 13: šank vidi samo trenutnu smjenu i javlja storno sa razlogom',
+    (tester) async {
+      await setUpPhone(tester);
+      await placeFromOtherPhone(tester, 'n1', items: {'KAFA': 1});
+      // Smjena 1 se zaključi, a n1 niko nije označio kao gotovu.
+      await tester.runAsync(
+        () => serverDb.update('shifts', {
+          'closed_at': DateTime.now().millisecondsSinceEpoch,
+        }),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await placeFromOtherPhone(tester, 'n2', items: {'ČAJ': 1});
+
+      await login(tester, '2222');
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Šank · 1 narudžba čeka'), findsOneWidget);
+
+      // Amra stornira n2; šanker dobije poruku.
+      await tester.runAsync(() async {
+        final amra = FakeBackend(server, serverDb, orders: orders);
+        await amra.login(testVenueCode, '1111');
+        await amra.cancelOrder('n2', 'Gost otišao');
+      });
+      await tester.pump(const Duration(seconds: 5));
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+      }
+      expect(find.textContaining('stornirana: Gost otišao'), findsOneWidget);
+      expect(find.text('Šank · nema narudžbi na čekanju'), findsOneWidget);
+    },
+  );
+
+  testWidgets('šanker preuzima narudžbu, a tuđu preuzetu vidi kao zauzetu', (
+    tester,
+  ) async {
+    await setUpPhone(tester);
+    await placeFromOtherPhone(tester, 'n1', items: {'KAFA': 1});
+    await placeFromOtherPhone(tester, 'n2', items: {'ČAJ': 1});
+    // Drugu narudžbu je već preuzeo drugi šanker.
+    orders[1] = orders[1].copyWith(
+      claimedById: () => 'drugi',
+      claimedByName: () => 'Dino',
+    );
+
+    await login(tester, '2222');
+    expect(find.text('Preuzimam'), findsOneWidget);
+    expect(find.text('Sprema Dino'), findsOneWidget);
+
+    await tapText(tester, 'Preuzimam');
+    expect(find.text('Spremam ja'), findsOneWidget);
+    expect(find.text('Preuzimam'), findsNothing);
+    expect(orders[0].claimedByName, 'Bakir');
+    // Preuzeta narudžba se otvori, da se odmah vide stavke.
+    expect(find.text('KAFA'), findsOneWidget);
+    await shot('37_sank_preuzimam');
+
+    // Pusti: narudžba je opet slobodna.
+    await tapText(tester, 'Pusti');
+    expect(find.text('Preuzimam'), findsOneWidget);
+    expect(orders[0].isClaimed, isFalse);
+    expect(orders[1].claimedByName, 'Dino');
+  });
+
+  testWidgets('bez narudžbi i konobar i šank idu pravo na obračun', (
     tester,
   ) async {
     await setUpPhone(tester);
     await login(tester, '2222', orders: false);
     expect(find.textContaining('narudžb'), findsNothing);
     await tapText(tester, 'Započni smjenu');
-    expect(find.text('NARUDŽBA'), findsNothing);
-    expect(find.text('ULAZ'), findsOneWidget);
-    expect(find.text('STANJE'), findsOneWidget);
+    expect(find.text('Nova narudžba'), findsNothing);
+    expect(find.text('Ulaz robe'), findsOneWidget);
+    expect(find.text('Rashod'), findsOneWidget);
+    expect(find.text('Stanje'), findsOneWidget);
   });
 }

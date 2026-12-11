@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/kasa.dart';
 import '../../data/models.dart';
+import '../../data/orders.dart';
 import '../../domain/obracun.dart';
 import '../../domain/stats.dart';
 import '../common.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'item_history.dart';
 import 'obracun_pdf.dart';
 import 'prosjek_page.dart';
 import 'save_file.dart';
@@ -23,6 +26,9 @@ class _DayData {
     this.history,
     this.corrections,
     this.stock,
+    this.cancelled,
+    this.workers,
+    this.kitchen,
   );
 
   final List<Shift> shifts;
@@ -38,6 +44,19 @@ class _DayData {
 
   /// Procjena zalihe; prazno kad se ne gleda današnji dan.
   final List<StockForecast> stock;
+
+  /// Stornirane narudžbe iz vremena smjena ovog dana.
+  final List<Order> cancelled;
+
+  /// Kasa način: konobari po smjeni, samo za smjene sa više konobara.
+  final Map<String, List<ShiftWorker>> workers;
+
+  /// Lokal sa kuhinjom: prodana jela po smjeni.
+  final Map<String, List<KitchenSale>> kitchen;
+
+  /// Iznos kucanih jela u smjeni.
+  int kitchenOf(String shiftId) =>
+      (kitchen[shiftId] ?? const []).fold(0, (sum, s) => sum + s.amount);
 }
 
 /// Obračun po danu, sa izborom cijelog dana ili jedne smjene.
@@ -162,11 +181,15 @@ class _ObracunPageState extends State<ObracunPage> {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            TextButton(
-              onPressed: () => _setDay(DateTime.now()),
-              child: const Text('Danas'),
-            ),
+            // „Danas” samo kad je izabran drugi dan; na telefonu inače gura
+            // dugme za osvježavanje van ekrana.
+            if (!DateUtils.isSameDay(_day, DateTime.now())) ...[
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: () => _setDay(DateTime.now()),
+                child: const Text('Danas'),
+              ),
+            ],
             const Spacer(),
             IconButton(
               tooltip: 'Osvježi',
@@ -180,9 +203,23 @@ class _ObracunPageState extends State<ObracunPage> {
             load: (repo) async {
               final shifts = await repo.shiftsOn(_day);
               // Sve smjene dana se učitavaju istovremeno.
-              final obracuni = await Future.wait([
-                for (final s in shifts) repo.obracunForShift(s.id),
-              ]);
+              final kitchen = await repo.kitchenSales(shifts);
+              final obracuni = [
+                for (final (i, o) in (await Future.wait([
+                  for (final s in shifts) repo.obracunForShift(s.id),
+                ])).indexed)
+                  // Otvorena smjena: kuhinja se upisuje tek na kraju, a do tada
+                  // se vidi iz kucanih jela.
+                  if (!shifts[i].isClosed && o.kitchen == 0)
+                    o.withHandover(
+                      kitchen: (kitchen[shifts[i].id] ?? const []).fold(
+                        0,
+                        (sum, k) => sum + k.amount,
+                      ),
+                    )
+                  else
+                    o,
+              ];
               final rashodi = await Future.wait([
                 for (final s in shifts) repo.expenses(s.id),
               ]);
@@ -210,6 +247,9 @@ class _ObracunPageState extends State<ObracunPage> {
                         },
                       )
                     : const [],
+                await repo.cancelledOrders(shifts),
+                await repo.shiftWorkers([for (final s in shifts) s.id]),
+                kitchen,
               );
             },
             builder: (context, data) {
@@ -227,26 +267,30 @@ class _ObracunPageState extends State<ObracunPage> {
               return ListView(
                 padding: pagePadding(context),
                 children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _ShiftChip(
-                        label: 'Cijeli dan',
-                        selected: selected == null,
-                        onTap: () => setState(() => _shiftId = null),
+                  _ShiftSwitcher(
+                    segments: [
+                      (
+                        id: null,
+                        title: 'Cijeli dan',
+                        sub:
+                            '${data.shifts.length} '
+                            '${plural(data.shifts.length, 'smjena', 'smjene', 'smjena')}',
+                        open: false,
                       ),
                       for (final s in data.shifts)
-                        _ShiftChip(
-                          label:
-                              'Smjena ${s.seq}, ${s.workerName}, ${fmtTime(s.openedAt)}–'
-                              '${s.isClosed ? fmtTime(s.closedAt!) : 'u toku'}'
+                        (
+                          id: s.id,
+                          title: 'Smjena ${s.seq}',
+                          sub:
+                              '${s.workerName} · ${s.isClosed ? '${fmtTime(s.openedAt)}–${fmtTime(s.closedAt!)}' : 'od ${fmtTime(s.openedAt)}'}'
                               '${s.closedByAdmin ? ' (zaključio gazda)' : ''}'
+                              '${s.standIn ? ' (zamjena šefa)' : ''}'
                               '${data.corrections.any((c) => c.shiftId == s.id) ? ' (ispravljeno)' : ''}',
-                          selected: selected?.id == s.id,
-                          onTap: () => setState(() => _shiftId = s.id),
+                          open: !s.isClosed,
                         ),
                     ],
+                    selected: selected?.id,
+                    onSelect: (id) => setState(() => _shiftId = id),
                   ),
                   const SizedBox(height: 12),
                   Wrap(
@@ -394,6 +438,12 @@ class _ObracunPageState extends State<ObracunPage> {
                         lines: obracun.lines,
                         expected: expected,
                         perShift: selected != null,
+                        onOpen: (l) => showItemHistory(
+                          context,
+                          data: AdminScope.of(context),
+                          line: l,
+                          shifts: shown,
+                        ),
                       ),
                     ];
                   }(),
@@ -410,6 +460,44 @@ class _ObracunPageState extends State<ObracunPage> {
                         shifts: data.shifts,
                         showShift: selected == null,
                       ),
+                    ];
+                  }(),
+                  ...() {
+                    final sales = KitchenSale.merge([
+                      for (final s in shown) ?data.kitchen[s.id],
+                    ]);
+                    if (sales.isEmpty) return const <Widget>[];
+                    return [
+                      const SizedBox(height: 20),
+                      _KitchenSales(sales: sales),
+                    ];
+                  }(),
+                  for (final s in shown)
+                    if (data.workers[s.id] case final workers?) ...[
+                      const SizedBox(height: 20),
+                      _WorkerSales(
+                        key: ValueKey('workers-${s.id}'),
+                        seq: s.seq,
+                        workers: workers,
+                        counted: s.isClosed ? data.byShift[s.id]!.sank : null,
+                        kitchen: data.kitchenOf(s.id),
+                      ),
+                    ],
+                  ...() {
+                    final list = [
+                      for (final o in data.cancelled)
+                        if (shown.any(
+                          (s) =>
+                              !o.createdAt.isBefore(s.openedAt) &&
+                              (s.closedAt == null ||
+                                  !o.createdAt.isAfter(s.closedAt!)),
+                        ))
+                          o,
+                    ];
+                    if (list.isEmpty) return const <Widget>[];
+                    return [
+                      const SizedBox(height: 20),
+                      _Cancelled(orders: list),
                     ];
                   }(),
                 ],
@@ -597,6 +685,646 @@ class _CloseShiftDialogState extends State<_CloseShiftDialog> {
           child: const Text('Zaključi smjenu'),
         ),
       ],
+    );
+  }
+}
+
+/// Kasa način: prodaja po konobaru u smjeni. „Svi” pokazuje udio svakog konobara i
+/// koliko je ko prodao kojeg artikla; izbor jednog konobara pokazuje samo njegovo.
+/// Pare broji šef za cijelu smjenu, pa manjak ostaje na nivou smjene.
+class _WorkerSales extends StatefulWidget {
+  const _WorkerSales({
+    super.key,
+    required this.seq,
+    required this.workers,
+    this.counted,
+    this.kitchen = 0,
+  });
+
+  final int seq;
+  final List<ShiftWorker> workers;
+
+  /// Dio prodaje koji su jela iz kuhinje; ona nisu u brojanju stanja šanka.
+  final int kitchen;
+
+  /// Šank po prebrojanom stanju zaključene smjene, za poređenje sa narudžbama
+  /// (bug 22 iz izvještaja 07.12.); null dok je smjena otvorena.
+  final int? counted;
+
+  @override
+  State<_WorkerSales> createState() => _WorkerSalesState();
+}
+
+class _WorkerSalesState extends State<_WorkerSales> {
+  /// Izabrani konobar; null je „Svi”.
+  String? _workerId;
+
+  static const _muted = TextStyle(color: SankoColors.muted, fontSize: 13);
+  static const _head = TextStyle(
+    color: SankoColors.muted,
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0.6,
+  );
+  static const _num = TextStyle(fontFeatures: tabularFigures);
+
+  @override
+  Widget build(BuildContext context) {
+    final workers = widget.workers;
+    final chief = workers.where((w) => w.chief).firstOrNull;
+    final total = workers.fold(0, (sum, w) => sum + w.sold);
+    // Smjena sa jednim konobarom: bez filtera, odmah njegova prodaja.
+    final single = workers.length == 1;
+    final selected = single
+        ? workers.single
+        : workers.where((w) => w.workerId == _workerId).firstOrNull;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        single
+                            ? '${widget.seq}. smjena · prodaja konobara'
+                            : '${widget.seq}. smjena · prodaja po konobaru',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      if (chief != null)
+                        Text(
+                          single
+                              ? 'Konobar: ${chief.name}'
+                              : 'Šef smjene: ${chief.name}',
+                          style: _muted,
+                        ),
+                    ],
+                  ),
+                ),
+                Text(
+                  fmtKm(total),
+                  style: _num.copyWith(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+            if (widget.kitchen > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Šank ${fmtKm(total - widget.kitchen)} · '
+                'kuhinja ${fmtKm(widget.kitchen)}',
+                style: _muted,
+              ),
+            ],
+            // Šank po narudžbama i po brojanju stanja; jela nisu na stanju.
+            if (widget.counted case final counted?
+                when total - widget.kitchen > 0 &&
+                    counted != total - widget.kitchen) ...[
+              const SizedBox(height: 10),
+              Text(
+                _mismatch(total - widget.kitchen, counted),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+            if (!single) ...[
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _filter(null, 'Svi'),
+                  for (final w in workers) _filter(w.workerId, w.name, w.chief),
+                ],
+              ),
+            ],
+            const SizedBox(height: 16),
+            if (selected == null)
+              ..._all(workers, total)
+            else
+              ..._one(selected, total),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Šank: kucano piće i ono što fali po brojanju stanja se ne slažu.
+  static String _mismatch(int ordered, int counted) {
+    final diff = fmtKm((ordered - counted).abs());
+    return ordered > counted
+        ? 'Razlika na šanku $diff: konobari su kucali pića za ${fmtKm(ordered)}, '
+              'a po brojanju stanja prodano je za ${fmtKm(counted)}. '
+              'Provjerite brojanje i ulaz robe.'
+        : 'Razlika na šanku $diff: po brojanju stanja prodano je pića za '
+              '${fmtKm(counted)}, a kucano samo za ${fmtKm(ordered)}. '
+              'Dio pića je izašao bez narudžbe.';
+  }
+
+  Widget _filter(String? id, String label, [bool chief = false]) {
+    final on = _workerId == id;
+    return ChoiceChip(
+      selected: on,
+      showCheckmark: false,
+      avatar: chief
+          ? Icon(
+              Icons.star_rounded,
+              size: 18,
+              color: on ? SankoColors.brass : SankoColors.muted,
+            )
+          : null,
+      label: Text(label),
+      labelStyle: TextStyle(
+        color: on ? Colors.white : SankoColors.ink,
+        fontWeight: FontWeight.w700,
+      ),
+      selectedColor: SankoColors.navy,
+      backgroundColor: Colors.white,
+      side: BorderSide(color: on ? SankoColors.navy : SankoColors.line),
+      shape: const StadiumBorder(),
+      onSelected: (_) => setState(() => _workerId = id),
+    );
+  }
+
+  String _status(ShiftWorker w) => w.chief
+      ? (widget.workers.length == 1
+            ? 'Vodio smjenu i brojao pare'
+            : 'Šef smjene · brojao pare')
+      : w.finished
+      ? 'Završio u ${fmtTime(w.finishedAt!)}'
+      : 'Nije kliknuo „Završi smjenu”';
+
+  /// Svi konobari: udio u prodaji, pa artikli po konobaru.
+  List<Widget> _all(List<ShiftWorker> workers, int total) {
+    final names = <String, String>{};
+    final qty = <String, Map<String, int>>{};
+    for (final w in workers) {
+      for (final i in w.items) {
+        names[i.itemId] = i.name;
+        (qty[i.itemId] ??= {})[w.workerId] = i.qty;
+      }
+    }
+    int sumOf(String itemId) => qty[itemId]!.values.fold(0, (a, b) => a + b);
+    final items = names.keys.toList()
+      ..sort((a, b) => sumOf(b).compareTo(sumOf(a)));
+    return [
+      for (final w in workers) _shareRow(w, total),
+      if (items.isNotEmpty) ...[
+        const SizedBox(height: 18),
+        const Text('ARTIKLI PO KONOBARU', style: _head),
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, c) {
+            const nameMin = 150.0;
+            const col = 76.0;
+            final width = nameMin + col * (workers.length + 1);
+            final table = SizedBox(
+              width: width > c.maxWidth ? width : c.maxWidth,
+              child: Column(
+                children: [
+                  _matrixRow([
+                    const Text('Artikal', style: _head),
+                    for (final w in workers)
+                      Text(
+                        w.name,
+                        style: _head,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                      ),
+                    const Text(
+                      'Ukupno',
+                      style: _head,
+                      textAlign: TextAlign.right,
+                    ),
+                  ], col),
+                  const Divider(height: 14),
+                  for (final (n, id) in items.indexed)
+                    Container(
+                      color: n.isOdd ? SankoColors.paper : null,
+                      child: _matrixRow([
+                        Text(
+                          names[id]!,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        for (final w in workers)
+                          Text(
+                            qty[id]![w.workerId]?.toString() ?? '–',
+                            textAlign: TextAlign.right,
+                            style: _num.copyWith(
+                              color: qty[id]![w.workerId] == null
+                                  ? SankoColors.line
+                                  : SankoColors.ink,
+                            ),
+                          ),
+                        Text(
+                          '${sumOf(id)}',
+                          textAlign: TextAlign.right,
+                          style: _num.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ], col),
+                    ),
+                ],
+              ),
+            );
+            return width > c.maxWidth
+                ? SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: table,
+                  )
+                : table;
+          },
+        ),
+      ],
+    ];
+  }
+
+  Widget _matrixRow(List<Widget> cells, double col) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+      child: Row(
+        children: [
+          Expanded(child: cells.first),
+          for (final c in cells.skip(1)) SizedBox(width: col, child: c),
+        ],
+      ),
+    );
+  }
+
+  Widget _shareRow(ShiftWorker w, int total) {
+    final share = total == 0 ? 0.0 : w.sold / total;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => setState(() => _workerId = w.workerId),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: w.chief ? SankoColors.navy : SankoColors.paper,
+              child: Text(
+                w.name.isEmpty ? '?' : w.name.substring(0, 1).toUpperCase(),
+                style: TextStyle(
+                  color: w.chief ? SankoColors.brass : SankoColors.ink,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          w.name,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        fmtKm(w.sold),
+                        style: _num.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(100),
+                    child: LinearProgressIndicator(
+                      value: share,
+                      minHeight: 6,
+                      backgroundColor: SankoColors.paper,
+                      color: w.chief ? SankoColors.navy : SankoColors.brass,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${(share * 100).round()} % prodaje'
+                    '${w.orders == 0 ? '' : ' · ${w.orders} ${plural(w.orders, 'narudžba', 'narudžbe', 'narudžbi')} · prosjek ${fmtKm(w.averageOrder)}'}'
+                    ' · ${_status(w)}',
+                    style: _muted,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Jedan konobar: brojke i šta je prodao.
+  List<Widget> _one(ShiftWorker w, int total) {
+    final share = total == 0 ? 0 : (w.sold * 100 / total).round();
+    Widget stat(String label, String value) => Container(
+      constraints: const BoxConstraints(minWidth: 130),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      decoration: BoxDecoration(
+        color: SankoColors.paper,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: _muted),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: _num.copyWith(fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+        ],
+      ),
+    );
+    return [
+      Text(_status(w), style: _muted),
+      const SizedBox(height: 10),
+      Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: [
+          stat('Prodao', fmtKm(w.sold)),
+          if (w.orders > 0 || w.sold == 0) ...[
+            stat('Narudžbi', '${w.orders}'),
+            stat('Prosječna narudžba', fmtKm(w.averageOrder)),
+          ],
+          if (widget.workers.length > 1) stat('Udio u smjeni', '$share %'),
+        ],
+      ),
+      const SizedBox(height: 16),
+      if (w.items.isEmpty && w.sold > 0)
+        // Starija baza šalje samo iznos, bez artikala i broja narudžbi.
+        const Text(
+          'Artikli po konobaru još nisu dostupni: na bazi treba pokrenuti '
+          'skriptu za prodaju po konobaru.',
+          style: _muted,
+        )
+      else if (w.items.isEmpty)
+        const Text('Nije kucao narudžbe u ovoj smjeni.', style: _muted)
+      else ...[
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            children: const [
+              Expanded(child: Text('ARTIKAL', style: _head)),
+              SizedBox(
+                width: 60,
+                child: Text('KOL.', style: _head, textAlign: TextAlign.right),
+              ),
+              SizedBox(
+                width: 100,
+                child: Text('IZNOS', style: _head, textAlign: TextAlign.right),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 14),
+        for (final (n, i) in w.items.indexed)
+          Container(
+            color: n.isOdd ? SankoColors.paper : null,
+            padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    i.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                SizedBox(
+                  width: 60,
+                  child: Text(
+                    '${i.qty}',
+                    textAlign: TextAlign.right,
+                    style: _num.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                SizedBox(
+                  width: 100,
+                  child: Text(
+                    fmtKm(i.amount),
+                    textAlign: TextAlign.right,
+                    style: _num,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ];
+  }
+}
+
+/// Storno: narudžbe koje su konobari poništili, ko, kada i zašto. Nisu u prodanom.
+/// Lokal sa kuhinjom: koja su jela prodana i za koliko, iz narudžbi.
+class _KitchenSales extends StatelessWidget {
+  const _KitchenSales({required this.sales});
+
+  final List<KitchenSale> sales;
+
+  @override
+  Widget build(BuildContext context) {
+    const muted = TextStyle(color: SankoColors.muted, fontSize: 13);
+    const head = TextStyle(
+      color: SankoColors.muted,
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0.6,
+    );
+    const num = TextStyle(fontFeatures: tabularFigures);
+    final total = sales.fold(0, (sum, s) => sum + s.amount);
+    final qty = sales.fold(0, (sum, s) => sum + s.qty);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.restaurant_outlined,
+                  size: 20,
+                  color: SankoColors.muted,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Kuhinja · prodana jela',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                Text(
+                  fmtKm(total),
+                  style: num.copyWith(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$qty ${plural(qty, 'porcija', 'porcije', 'porcija')} iz narudžbi '
+              '(bez storna). Namirnice su skinute sa stanja po normativu.',
+              style: muted,
+            ),
+            const SizedBox(height: 12),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                children: [
+                  Expanded(child: Text('JELO', style: head)),
+                  SizedBox(
+                    width: 70,
+                    child: Text(
+                      'KOL.',
+                      style: head,
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 110,
+                    child: Text(
+                      'IZNOS',
+                      style: head,
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 14),
+            for (final (i, s) in sales.indexed)
+              Container(
+                color: i.isOdd ? SankoColors.paper : null,
+                padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 70,
+                      child: Text(
+                        '${s.qty}',
+                        textAlign: TextAlign.right,
+                        style: num.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 110,
+                      child: Text(
+                        fmtKm(s.amount),
+                        textAlign: TextAlign.right,
+                        style: num,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Cancelled extends StatelessWidget {
+  const _Cancelled({required this.orders});
+
+  final List<Order> orders;
+
+  @override
+  Widget build(BuildContext context) {
+    const muted = TextStyle(color: SankoColors.muted, fontSize: 13);
+    final total = orders.fold(0, (sum, o) => sum + o.total);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Storno · ${orders.length} '
+              '${plural(orders.length, 'narudžba', 'narudžbe', 'narudžbi')} · '
+              '${fmtKm(total)}',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 2),
+            const Text(
+              'Nije u prodanom; roba je vraćena na stanje.',
+              style: muted,
+            ),
+            const SizedBox(height: 8),
+            for (final o in orders)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${o.workerName} · ${o.title} · '
+                            '${o.lines.map((l) => '${l.qty}× ${l.label}').join(', ')}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        Text(
+                          fmtKm(o.total),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: tabularFigures,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      'Kucano ${fmtTime(o.createdAt)}, stornirano '
+                      '${fmtTime(o.cancelledAt!)} · ${o.cancelReason ?? ''}',
+                      style: muted,
+                    ),
+                    // Šank je narudžbu već završio: piće je posluženo (bug 2).
+                    if (o.isDone)
+                      Text(
+                        'Stornirano poslije posluživanja (gotovo '
+                        '${fmtTime(o.doneAt!)})',
+                        style: const TextStyle(
+                          color: SankoColors.failed,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -961,37 +1689,108 @@ class _CorrectShiftDialogState extends State<_CorrectShiftDialog> {
   }
 }
 
-class _ShiftChip extends StatelessWidget {
-  const _ShiftChip({
-    required this.label,
+typedef _Segment = ({String? id, String title, String sub, bool open});
+
+/// Izbor cijelog dana ili jedne smjene: kartice u dva reda teksta (smjena, pa ko i
+/// kada). Prelamaju se u redove, pa se uvijek vide sve smjene: na telefonu dvije
+/// u redu, na širem ekranu jedna do druge.
+class _ShiftSwitcher extends StatelessWidget {
+  const _ShiftSwitcher({
+    required this.segments,
     required this.selected,
-    required this.onTap,
+    required this.onSelect,
   });
 
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
+  final List<_Segment> segments;
+  final String? selected;
+  final ValueChanged<String?> onSelect;
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        const gap = 8.0;
+        final width = c.maxWidth < 560 ? (c.maxWidth - gap) / 2 : 210.0;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final s in segments)
+              SizedBox(width: width, child: _segment(s, s.id == selected)),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _segment(_Segment s, bool on) {
     return Material(
-      color: selected ? SankoColors.navy : Colors.white,
-      shape: StadiumBorder(
-        side: BorderSide(color: selected ? SankoColors.navy : SankoColors.line),
+      color: on ? SankoColors.navy : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: on ? SankoColors.navy : SankoColors.line),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap: () => onSelect(s.id),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              fontFeatures: tabularFigures,
-              color: selected ? Colors.white : SankoColors.ink,
-            ),
+          padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      s.title,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: on ? Colors.white : SankoColors.ink,
+                      ),
+                    ),
+                  ),
+                  if (s.open) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: SankoColors.waiting.withValues(
+                          alpha: on ? 0.25 : 0.2,
+                        ),
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                      child: Text(
+                        'u toku',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: on
+                              ? SankoColors.waiting
+                              : SankoColors.warnText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                s.sub,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.25,
+                  fontFeatures: tabularFigures,
+                  color: on ? Colors.white70 : SankoColors.muted,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1074,16 +1873,15 @@ class _Stat extends StatelessWidget {
 
 /// Ukupna zarada: za predati minus nabavna vrijednost svih prodanih artikala.
 class _ProfitStat extends StatelessWidget {
-  const _ProfitStat({required this.obracun, this.wide = false});
+  const _ProfitStat({required this.obracun});
 
   final Obracun obracun;
-  final bool wide;
 
   @override
   Widget build(BuildContext context) {
     final missing = obracun.missingCost;
     final note = !obracun.hasCosts
-        ? 'nabavne cijene nisu upisane'
+        ? 'upišite nabavne cijene'
         : missing.isEmpty
         ? 'za predati − nabavna ${fmtKm(obracun.purchase)}'
         : 'bez nabavne cijene: ${missing.map((l) => l.name).join(', ')}';
@@ -1092,8 +1890,8 @@ class _ProfitStat extends StatelessWidget {
           'Za predati minus nabavna vrijednost svih prodanih artikala.\n'
           'Nabavna vrijednost prodanog: ${fmtKm(obracun.purchase)}',
       child: Container(
-        width: wide ? double.infinity : 208,
-        height: wide ? null : 116,
+        width: 208,
+        height: 116,
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         decoration: BoxDecoration(
           color: Colors.white,
@@ -1106,31 +1904,34 @@ class _ProfitStat extends StatelessWidget {
           children: [
             const Text(
               'Ukupna zarada',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: SankoColors.profit,
               ),
             ),
-            if (wide) const SizedBox(height: 4),
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.bottomLeft,
               child: Text(
-                fmtKm(obracun.totalProfit),
-                style: const TextStyle(
+                // Bez nabavnih cijena zarada bi bila isto što i promet, pa se
+                // ne pokazuje broj koji zavarava.
+                obracun.hasCosts ? fmtKm(obracun.totalProfit) : '—',
+                style: TextStyle(
                   fontSize: 28,
                   height: 1.1,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -1,
                   fontFeatures: tabularFigures,
-                  color: SankoColors.ink,
+                  color: obracun.hasCosts ? SankoColors.ink : SankoColors.muted,
                 ),
               ),
             ),
             Text(
               note,
-              maxLines: wide ? 3 : 1,
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 12,
@@ -1540,7 +2341,11 @@ class _ObracunTables extends StatelessWidget {
     required this.lines,
     required this.expected,
     required this.perShift,
+    required this.onOpen,
   });
+
+  /// Klik na artikal otvara njegovu historiju.
+  final void Function(ObracunLine line) onOpen;
 
   final List<ObracunLine> lines;
 
@@ -1555,6 +2360,7 @@ class _ObracunTables extends StatelessWidget {
         lines: lines,
         expected: expected,
         perShift: perShift,
+        onOpen: onOpen,
       );
     }
     return LayoutBuilder(
@@ -1570,6 +2376,7 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: 1,
                 expected: expected,
                 perShift: perShift,
+                onOpen: onOpen,
               ),
             ),
           );
@@ -1585,6 +2392,7 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: 1,
                 expected: expected,
                 perShift: perShift,
+                onOpen: onOpen,
               ),
             ),
           );
@@ -1599,6 +2407,7 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: 1,
                 expected: expected,
                 perShift: perShift,
+                onOpen: onOpen,
               ),
             ),
             const SizedBox(width: 16),
@@ -1608,6 +2417,7 @@ class _ObracunTables extends StatelessWidget {
                 firstNumber: half + 1,
                 expected: expected,
                 perShift: perShift,
+                onOpen: onOpen,
               ),
             ),
           ],
@@ -1623,7 +2433,10 @@ class _ObracunTable extends StatelessWidget {
     required this.firstNumber,
     required this.expected,
     required this.perShift,
+    required this.onOpen,
   });
+
+  final void Function(ObracunLine line) onOpen;
 
   final List<ObracunLine> lines;
   final int firstNumber;
@@ -1705,53 +2518,72 @@ class _ObracunTable extends StatelessWidget {
                     )
                   : null,
               children: [
-                cell(
-                  '${firstNumber + i}',
-                  style: number.copyWith(color: SankoColors.muted),
-                ),
-                cell(
-                  l.name,
-                  right: false,
-                  style: number.copyWith(fontWeight: FontWeight.w700),
-                ),
-                cell('${l.opening}'),
-                cell(l.received == 0 ? '' : '${l.received}'),
-                cell('${l.total}'),
-                if (expected.containsKey(l.itemId))
+                for (final c in <Widget>[
+                  cell(
+                    '${firstNumber + i}',
+                    style: number.copyWith(color: SankoColors.muted),
+                  ),
                   Tooltip(
-                    message:
-                        'Inače oko ${fmtAvg(expected[l.itemId]!)} '
-                        '${perShift ? 'po smjeni' : 'po danu'}',
-                    child: cell(
-                      qty(l.consumed),
-                      style: number.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                  )
-                else
-                  cell(qty(l.consumed)),
-                cell(qty(l.closing)),
-                cell(
-                  fmtMoney(l.price),
-                  style: number.copyWith(color: SankoColors.muted),
-                ),
-                cell(
-                  l.amount == null || l.amount == 0 ? '–' : fmtMoney(l.amount!),
-                  style: number.copyWith(fontWeight: FontWeight.w700),
-                ),
-                Tooltip(
-                  message: l.cost == null
-                      ? 'Nema nabavne cijene; upišite je u Artiklima'
-                      : 'Nabavna vrijednost ${l.purchase == null ? '–' : fmtKm(l.purchase!)}',
-                  child: cell(
-                    l.profit == null || l.consumed == 0
-                        ? '–'
-                        : fmtMoney(l.profit!),
-                    style: number.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: SankoColors.profit,
+                    message: 'Kada je prodano',
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: cell(
+                            l.name,
+                            right: false,
+                            style: number.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.schedule,
+                          size: 15,
+                          color: SankoColors.muted,
+                        ),
+                      ],
                     ),
                   ),
-                ),
+                  cell('${l.opening}'),
+                  cell(l.received == 0 ? '' : '${l.received}'),
+                  cell('${l.total}'),
+                  if (expected.containsKey(l.itemId))
+                    Tooltip(
+                      message:
+                          'Inače oko ${fmtAvg(expected[l.itemId]!)} '
+                          '${perShift ? 'po smjeni' : 'po danu'}',
+                      child: cell(
+                        qty(l.consumed),
+                        style: number.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                    )
+                  else
+                    cell(qty(l.consumed)),
+                  cell(qty(l.closing)),
+                  cell(
+                    fmtMoney(l.price),
+                    style: number.copyWith(color: SankoColors.muted),
+                  ),
+                  cell(
+                    l.amount == null || l.amount == 0
+                        ? '–'
+                        : fmtMoney(l.amount!),
+                    style: number.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  Tooltip(
+                    message: l.cost == null
+                        ? 'Nema nabavne cijene; upišite je u Artiklima'
+                        : 'Nabavna vrijednost ${l.purchase == null ? '–' : fmtKm(l.purchase!)}',
+                    child: cell(
+                      l.profit == null || l.consumed == 0
+                          ? '–'
+                          : fmtMoney(l.profit!),
+                      style: number.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: SankoColors.profit,
+                      ),
+                    ),
+                  ),
+                ])
+                  TableRowInkWell(onTap: () => onOpen(l), child: c),
               ],
             ),
         ],
@@ -1901,19 +2733,30 @@ class _CompactSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final difference = obracun.difference;
-    final error = Theme.of(context).colorScheme.error;
-    Widget row(String label, int amount, {bool minus = false}) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+    const red = Color(0xFFFF8A80);
+    Widget row(String label, String value, {String? sub}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(color: Colors.white70, fontSize: 15),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(color: Colors.white70, fontSize: 15),
+                ),
+                if (sub != null)
+                  Text(
+                    sub,
+                    style: const TextStyle(color: Colors.white38, fontSize: 12),
+                  ),
+              ],
             ),
           ),
           Text(
-            '${minus && amount > 0 ? '− ' : ''}${fmtKm(amount)}',
+            value,
             style: const TextStyle(
               color: Colors.white,
               fontSize: 16,
@@ -1924,17 +2767,49 @@ class _CompactSummary extends StatelessWidget {
         ],
       ),
     );
+    Widget pill(String label, String value, Color color) => Expanded(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+        decoration: BoxDecoration(
+          color: SankoColors.navyRaised,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(color: Colors.white60, fontSize: 12),
+            ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: tabularFigures,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final missing = obracun.missingCost;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
           decoration: BoxDecoration(
             color: SankoColors.navy,
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(24),
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
                 'Za predati',
@@ -1951,7 +2826,7 @@ class _CompactSummary extends StatelessWidget {
                   fmtKm(obracun.total),
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 36,
+                    fontSize: 38,
                     height: 1.15,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -1,
@@ -1960,70 +2835,62 @@ class _CompactSummary extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              row('Šank', obracun.sank),
-              row('Kuhinja', obracun.kitchen),
-              row('Rashod', obracun.expenses, minus: true),
+              Row(
+                children: [
+                  pill(
+                    'Zarada',
+                    obracun.hasCosts
+                        ? fmtKm(obracun.totalProfit)
+                        : 'bez nabavnih',
+                    obracun.hasCosts ? SankoColors.ok : Colors.white54,
+                  ),
+                  const SizedBox(width: 8),
+                  if (difference == null)
+                    pill('Predaja', 'nije unesena', Colors.white54)
+                  else if (difference < 0)
+                    pill('Predaja', 'Manjak ${fmtKm(-difference)}', red)
+                  else if (difference > 0)
+                    pill(
+                      'Predaja',
+                      'Višak ${fmtKm(difference)}',
+                      SankoColors.waiting,
+                    )
+                  else
+                    pill('Predaja', 'Tačno', SankoColors.ok),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Divider(color: Colors.white12, height: 1),
+              const SizedBox(height: 8),
+              row('Šank', fmtKm(obracun.sank)),
+              row('Kuhinja', fmtKm(obracun.kitchen)),
+              row(
+                'Rashod',
+                '${obracun.expenses > 0 ? '− ' : ''}${fmtKm(obracun.expenses)}',
+              ),
+              if (obracun.handedOver != null)
+                row(
+                  'Predano',
+                  fmtKm(obracun.handedOver!),
+                  sub:
+                      'gotovina ${fmtMoney(obracun.cash!)}, '
+                      'kartice ${fmtMoney(obracun.card ?? 0)}',
+                ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
-        _ProfitStat(obracun: obracun, wide: true),
-        if (difference != null) ...[
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-            decoration: BoxDecoration(
-              color: difference < 0
-                  ? error.withValues(alpha: 0.08)
-                  : Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: difference < 0 ? error : SankoColors.line,
+        if (obracun.hasCosts && missing.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
+            child: Text(
+              'Zarada bez: ${missing.map((l) => l.name).join(', ')} (nema nabavne cijene)',
+              style: const TextStyle(
+                fontSize: 12,
+                color: SankoColors.warnText,
+                fontWeight: FontWeight.w700,
               ),
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Predano ${fmtKm(obracun.handedOver!)}',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: tabularFigures,
-                        ),
-                      ),
-                      Text(
-                        'gotovina ${fmtMoney(obracun.cash!)}, '
-                        'kartice ${fmtMoney(obracun.card ?? 0)}',
-                        style: const TextStyle(
-                          color: SankoColors.muted,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  difference < 0
-                      ? 'Manjak ${fmtKm(-difference)}'
-                      : difference > 0
-                      ? 'Višak ${fmtKm(difference)}'
-                      : 'Tačno',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: difference < 0 ? error : SankoColors.ink,
-                    fontFeatures: tabularFigures,
-                  ),
-                ),
-              ],
-            ),
           ),
-        ],
       ],
     );
   }
@@ -2036,7 +2903,10 @@ class _ObracunCards extends StatefulWidget {
     required this.lines,
     required this.expected,
     required this.perShift,
+    required this.onOpen,
   });
+
+  final void Function(ObracunLine line) onOpen;
 
   final List<ObracunLine> lines;
   final Map<String, double> expected;
@@ -2109,7 +2979,7 @@ class _ObracunCardsState extends State<_ObracunCards> {
               children: [
                 for (final (i, l) in shown.indexed) ...[
                   if (i > 0) const Divider(),
-                  _card(l),
+                  InkWell(onTap: () => widget.onOpen(l), child: _card(l)),
                 ],
               ],
             ),

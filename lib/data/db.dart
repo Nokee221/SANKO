@@ -4,6 +4,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../config.dart';
+
 // Ispravke zaključenih smjena; na telefonu se ne koriste, ali baza ima isti oblik svuda.
 const _corrections = '''
   CREATE TABLE corrections (
@@ -24,6 +26,16 @@ const _tables = '''
     name TEXT NOT NULL,
     sort_order INTEGER NOT NULL,
     active INTEGER NOT NULL DEFAULT 1
+  )''';
+
+// Normativ jela: koliko koje namirnice ide u jedno jelo. Telefon ga ne koristi
+// (namirnice skida server), ali lokalni admin u testovima ga uređuje.
+const _recipes = '''
+  CREATE TABLE recipe_lines (
+    dish_id TEXT NOT NULL REFERENCES items (id),
+    ingredient_id TEXT NOT NULL REFERENCES items (id),
+    qty INTEGER NOT NULL,
+    PRIMARY KEY (dish_id, ingredient_id)
   )''';
 
 const _schema = [
@@ -86,6 +98,8 @@ const _schema = [
     cost INTEGER,
     unit TEXT NOT NULL DEFAULT 'g',
     pack INTEGER,
+    ordered_qty INTEGER,
+    sold_manual INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (shift_id, item_id)
   )''',
   // Jedan ulaz je jedna dostava: unosi se, pa zaključi. closed_at NULL znači da je još u unosu.
@@ -117,6 +131,7 @@ const _schema = [
   'CREATE TABLE images (id TEXT PRIMARY KEY, name TEXT NOT NULL, data BLOB NOT NULL)',
   _corrections,
   _tables,
+  _recipes,
 ];
 
 Future<void> createSchema(Database db) async {
@@ -127,7 +142,7 @@ Future<void> createSchema(Database db) async {
 
 Future<Database> openAppDatabase() async {
   final options = OpenDatabaseOptions(
-    version: 11,
+    version: 13,
     onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
     onCreate: (db, _) => createSchema(db),
     onUpgrade: (db, from, _) async {
@@ -204,18 +219,28 @@ Future<Database> openAppDatabase() async {
           await db.execute('ALTER TABLE $table ADD COLUMN pack INTEGER');
         }
       }
+      if (from < 12) {
+        // Prodano iz narudžbi: koliko je naručeno i je li konobar prodano ispravio.
+        await db.execute(
+          'ALTER TABLE shift_lines ADD COLUMN ordered_qty INTEGER',
+        );
+        await db.execute(
+          'ALTER TABLE shift_lines ADD COLUMN sold_manual INTEGER NOT NULL DEFAULT 0',
+        );
+      }
+      if (from < 13) await db.execute(_recipes);
     },
   );
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     sqfliteFfiInit();
     final dir = await getApplicationSupportDirectory();
     return databaseFactoryFfi.openDatabase(
-      p.join(dir.path, 'sanko.db'),
+      p.join(dir.path, localDbName),
       options: options,
     );
   }
   return databaseFactory.openDatabase(
-    p.join(await getDatabasesPath(), 'sanko.db'),
+    p.join(await getDatabasesPath(), localDbName),
     options: options,
   );
 }

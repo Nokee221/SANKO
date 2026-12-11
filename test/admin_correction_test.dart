@@ -79,7 +79,7 @@ void main() {
         reason: 'samo za jednu smjenu',
       );
 
-      await tester.tap(find.textContaining('Smjena 1, Kenan'));
+      await tester.tap(find.text('Smjena 1'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Ispravi smjenu'));
       await tester.pumpAndSettle();
@@ -112,7 +112,7 @@ void main() {
     tester,
   ) async {
     await setUp(tester);
-    await tester.tap(find.textContaining('Smjena 1, Kenan'));
+    await tester.tap(find.text('Smjena 1'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ispravi smjenu'));
     await tester.pumpAndSettle();

@@ -2,14 +2,31 @@ import 'dart:typed_data';
 
 /// Vrsta artikla: zaliha se broji na komad, a kafa i točeno piće ("brojač") se vode u
 /// gramima ili mililitrima ([ItemUnit]) i prodaju po porciji od [Item.portion] jedinica.
-enum ItemKind { stock, counter }
+///
+/// Kuhinja: [jelo] se kuca, ali nema svoje stanje; [namirnica] se ne prodaje, nego je
+/// prodano jelo skida po normativu ([RecipeLine]).
+enum ItemKind {
+  stock,
+  counter,
+  jelo,
+  namirnica;
+
+  /// Artikal šanka: broji se i ulazi u iznos šanka.
+  bool get isBar => this == stock || this == counter;
+
+  /// Vodi se u gramima, mililitrima ili komadima po [ItemUnit] (kafa, točeno, namirnica).
+  bool get usesUnit => this == counter || this == namirnica;
+}
 
 /// Jedinica zalihe artikla koji se prodaje po porciji: kafa u gramima, točeno piće
 /// u mililitrima. Računa se isto: porcija skida svoju količinu, a nabavna cijena je
 /// za 1000 jedinica (1 kg ili 1 l).
 enum ItemUnit {
   g('g', 'grama'),
-  ml('ml', 'mililitara');
+  ml('ml', 'mililitara'),
+
+  /// Samo namirnice: lepinja, jaje.
+  kom('kom', 'komada');
 
   const ItemUnit(this.symbol, this.plural);
 
@@ -17,21 +34,47 @@ enum ItemUnit {
   final String plural;
 
   /// Veća jedinica, za koju se upisuje nabavna cijena.
-  String get large => this == g ? 'kg' : 'l';
+  String get large => switch (this) {
+    g => 'kg',
+    ml => 'l',
+    kom => 'kom',
+  };
 
-  static ItemUnit parse(Object? value) => value == 'ml' ? ml : g;
+  /// Koliko jedinica čini [large]: nabavna cijena je za 1000 g ili ml, a za komad 1.
+  int get perLarge => this == kom ? 1 : 1000;
+
+  static ItemUnit parse(Object? value) => switch (value) {
+    'ml' => ml,
+    'kom' => kom,
+    _ => g,
+  };
+}
+
+/// Normativ: koliko jedinica namirnice ide u jedno jelo.
+class RecipeLine {
+  const RecipeLine({required this.ingredientId, required this.qty});
+
+  final String ingredientId;
+  final int qty;
 }
 
 /// Konobar kuca narudžbe i vodi knjigu šanka; šank samo prima narudžbe.
 enum WorkerRole {
   konobar('Konobar'),
-  sank('Šank');
+  sank('Šank'),
+
+  /// Lokal sa kuhinjom: kuhar vidi samo jela iz narudžbi.
+  kuhar('Kuhar');
 
   const WorkerRole(this.label);
 
   final String label;
 
-  static WorkerRole parse(Object? value) => value == 'sank' ? sank : konobar;
+  static WorkerRole parse(Object? value) => switch (value) {
+    'sank' => sank,
+    'kuhar' => kuhar,
+    _ => konobar,
+  };
 }
 
 class Worker {
@@ -41,10 +84,15 @@ class Worker {
     this.pin = '',
     this.active = true,
     this.role = WorkerRole.konobar,
+    this.canLead = false,
   });
 
   final String id;
   final String name;
+
+  /// Kasa način: gazda ga je označio kao šefa smjene (može otvoriti i preuzeti
+  /// smjenu). Ovo je dozvola, ne raspored.
+  final bool canLead;
 
   /// Poznat samo na telefonu radnika; u admin panelu je prazan.
   final String pin;
@@ -158,6 +206,7 @@ class Shift {
     required this.openedAt,
     this.closedAt,
     this.closedByAdmin = false,
+    this.standIn = false,
   });
 
   final String id;
@@ -175,6 +224,9 @@ class Shift {
   /// Smjenu je iz admin panela zaključio gazda, a ne konobar.
   final bool closedByAdmin;
 
+  /// Kasa način: smjenu je vodila zamjena šefa (šefa nije bilo).
+  final bool standIn;
+
   bool get isClosed => closedAt != null;
 
   /// Red iz Supabasea.
@@ -189,6 +241,7 @@ class Shift {
         ? null
         : DateTime.parse(r['closed_at'] as String).toLocal(),
     closedByAdmin: r['closed_by_admin'] as bool? ?? false,
+    standIn: r['stand_in'] as bool? ?? false,
   );
 
   factory Shift.fromRow(Map<String, Object?> r) => Shift(
@@ -412,8 +465,8 @@ class StockRow {
   /// Koliko je roba na zalihi plaćena, po sadašnjoj nabavnoj cijeni.
   int? get costValue => cost == null
       ? null
-      : kind == ItemKind.counter
-      ? (_onHand * cost! / 1000).round()
+      : kind.usesUnit
+      ? (_onHand * cost! / unit.perLarge).round()
       : _onHand * cost!;
 
   /// Koliko se za robu na zalihi dobije kad se proda po sadašnjoj cijeni.
@@ -429,4 +482,40 @@ class PreviousStock {
 
   final Shift? shift;
   final List<StockRow> rows;
+}
+
+/// Jelo prodano u smjeni, iz narudžbi bez storna.
+class KitchenSale {
+  const KitchenSale({
+    required this.itemId,
+    required this.name,
+    required this.qty,
+    required this.amount,
+  });
+
+  final String itemId;
+  final String name;
+  final int qty;
+
+  /// U feninzima.
+  final int amount;
+
+  /// Zbir istih jela iz više smjena, najprodavanije prvo.
+  static List<KitchenSale> merge(Iterable<List<KitchenSale>> lists) {
+    final byId = <String, KitchenSale>{};
+    for (final list in lists) {
+      for (final s in list) {
+        final old = byId[s.itemId];
+        byId[s.itemId] = old == null
+            ? s
+            : KitchenSale(
+                itemId: s.itemId,
+                name: s.name,
+                qty: old.qty + s.qty,
+                amount: old.amount + s.amount,
+              );
+      }
+    }
+    return byId.values.toList()..sort((a, b) => b.amount.compareTo(a.amount));
+  }
 }

@@ -22,6 +22,42 @@ class _PinScreenState extends State<PinScreen> {
   String? _error;
   bool _busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  /// PIN sa tastature računara, bez obzira na fokus (bug 16 iz izvještaja 07.12.);
+  /// samo dok je ovaj ekran na vrhu (ne iza prijavljenog radnika ili dijaloga).
+  bool _onKey(KeyEvent event) {
+    if (event is KeyUpEvent || !mounted) return false;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    final char = event.character;
+    final digit =
+        numpadDigits[event.logicalKey] ??
+        (char != null && RegExp(r'^[0-9]$').hasMatch(char) ? char : null);
+    if (digit != null) {
+      _onDigit(digit);
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.backspace) {
+      _backspace();
+      return true;
+    }
+    return false;
+  }
+
+  void _backspace() => setState(() {
+    if (_pin.isNotEmpty) _pin = _pin.substring(0, _pin.length - 1);
+  });
+
   Future<void> _onDigit(String d) async {
     if (_busy || _pin.length >= 4) return;
     setState(() {
@@ -65,6 +101,8 @@ class _PinScreenState extends State<PinScreen> {
   @override
   Widget build(BuildContext context) {
     final sync = SyncScope.of(context);
+    // Nizak ekran telefona (npr. 16:9): manji razmak iznad PIN-a, da tipke stanu.
+    final compact = MediaQuery.sizeOf(context).height < 740;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // Svijetle ikone statusne trake na tamnoj podlozi.
       value: SystemUiOverlayStyle.light,
@@ -92,7 +130,7 @@ class _PinScreenState extends State<PinScreen> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 36),
+                    SizedBox(height: compact ? 12 : 36),
                     const Text(
                       'Unesite svoj PIN',
                       style: TextStyle(color: Colors.white70, fontSize: 16),
@@ -120,7 +158,7 @@ class _PinScreenState extends State<PinScreen> {
                       ],
                     ),
                     SizedBox(
-                      height: 60,
+                      height: compact ? 48 : 60,
                       child: Center(
                         child: _busy
                             ? const SizedBox.square(
@@ -142,12 +180,9 @@ class _PinScreenState extends State<PinScreen> {
                     ),
                     NumberPad(
                       dark: true,
+                      keyboard: false,
                       onDigit: _onDigit,
-                      onBackspace: () => setState(() {
-                        if (_pin.isNotEmpty) {
-                          _pin = _pin.substring(0, _pin.length - 1);
-                        }
-                      }),
+                      onBackspace: _backspace,
                     ),
                     const SizedBox(height: 14),
                     TextButton(
@@ -155,7 +190,7 @@ class _PinScreenState extends State<PinScreen> {
                       style: TextButton.styleFrom(
                         foregroundColor: Colors.white54,
                       ),
-                      child: Text('Promijeni lokal (${sync.venueCode})'),
+                      child: const Text('Promijeni lokal'),
                     ),
                     // Isti uređaj koristi i gazda (npr. jedan računar na šanku).
                     if (PhoneRoleScope.maybeOf(context) case final roles?)

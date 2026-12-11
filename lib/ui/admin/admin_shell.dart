@@ -76,7 +76,7 @@ class _AdminShellState extends State<AdminShell> {
                 ],
                 const SizedBox(height: 24),
                 for (final (i, (icon, label)) in _pages.indexed)
-                  _NavItem(
+                  AdminNavItem(
                     icon: icon,
                     label: label,
                     selected: i == _index,
@@ -104,8 +104,10 @@ class _AdminShellState extends State<AdminShell> {
   }
 }
 
-class _NavItem extends StatelessWidget {
-  const _NavItem({
+/// Stavka bočnog menija admin panela; ista na računaru i na telefonu.
+class AdminNavItem extends StatelessWidget {
+  const AdminNavItem({
+    super.key,
     required this.icon,
     required this.label,
     required this.selected,
