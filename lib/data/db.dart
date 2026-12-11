@@ -8,7 +8,7 @@ import '../config.dart';
 
 // Ispravke zaključenih smjena; na telefonu se ne koriste, ali baza ima isti oblik svuda.
 const _corrections = '''
-  CREATE TABLE corrections (
+  CREATE TABLE IF NOT EXISTS corrections (
     id TEXT PRIMARY KEY,
     shift_id TEXT NOT NULL REFERENCES shifts (id),
     item_name TEXT NOT NULL,
@@ -21,7 +21,7 @@ const _corrections = '''
 
 // Stolovi lokala; na telefonu se ne koriste, ali lokalni admin u testovima ih uređuje.
 const _tables = '''
-  CREATE TABLE venue_tables (
+  CREATE TABLE IF NOT EXISTS venue_tables (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     sort_order INTEGER NOT NULL,
@@ -31,7 +31,7 @@ const _tables = '''
 // Normativ jela: koliko koje namirnice ide u jedno jelo. Telefon ga ne koristi
 // (namirnice skida server), ali lokalni admin u testovima ga uređuje.
 const _recipes = '''
-  CREATE TABLE recipe_lines (
+  CREATE TABLE IF NOT EXISTS recipe_lines (
     dish_id TEXT NOT NULL REFERENCES items (id),
     ingredient_id TEXT NOT NULL REFERENCES items (id),
     qty INTEGER NOT NULL,
@@ -140,96 +140,110 @@ Future<void> createSchema(Database db) async {
   }
 }
 
+const schemaVersion = 13;
+
+Future<void> _addColumn(
+  Database db,
+  String table,
+  String column,
+  String definition,
+) async {
+  final columns = await db.rawQuery('PRAGMA table_info($table)');
+  if (columns.any((c) => c['name'] == column)) return;
+  await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
+}
+
+/// Svaki korak preskače ono što već postoji. Ako neko poslije ažuriranja otvori stari build,
+/// on bazi samo vrati stari broj verzije, pa se koraci izvrše još jednom nad novom bazom.
+Future<void> upgradeSchema(Database db, int from) async {
+  if (from < 2) {
+    await _addColumn(db, 'shifts', 'dirty', 'INTEGER NOT NULL DEFAULT 0');
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)',
+    );
+  }
+  if (from < 3) {
+    await _addColumn(db, 'items', 'image_id', 'TEXT');
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS images (id TEXT PRIMARY KEY, name TEXT NOT NULL, data BLOB NOT NULL)',
+    );
+  }
+  if (from < 4) await db.execute(_corrections);
+  if (from < 5) {
+    // Kuhinja i predaja novca uz smjenu, minimum i narudžba uz artikal.
+    for (final column in ['kitchen', 'cash', 'card']) {
+      await _addColumn(db, 'shifts', column, 'INTEGER');
+    }
+    for (final column in ['min_qty', 'par_qty']) {
+      await _addColumn(db, 'items', column, 'INTEGER');
+    }
+    // Ispravka predaje stare smjene nema staru vrijednost.
+    if (from >= 4) {
+      await db.execute('ALTER TABLE corrections RENAME TO corrections_old');
+      await db.execute(_corrections);
+      await db.execute('INSERT INTO corrections SELECT * FROM corrections_old');
+      await db.execute('DROP TABLE corrections_old');
+    }
+  }
+  if (from < 6) {
+    // Konobar upisuje prodano; ostatak se iz njega računa.
+    await _addColumn(db, 'shift_lines', 'sold_qty', 'INTEGER');
+  }
+  if (from < 7) {
+    // Uloga radnika i stolovi za narudžbe.
+    await _addColumn(db, 'workers', 'role', "TEXT NOT NULL DEFAULT 'konobar'");
+    await db.execute(_tables);
+  }
+  if (from < 8) {
+    // Kafa u gramima: grama po porciji uz artikal i uz stavku smjene.
+    await _addColumn(db, 'items', 'portion', 'INTEGER NOT NULL DEFAULT 1');
+    await _addColumn(
+      db,
+      'shift_lines',
+      'portion',
+      'INTEGER NOT NULL DEFAULT 1',
+    );
+  }
+  if (from < 9) {
+    // Smjena koju je zaključio gazda, kao na serveru.
+    await _addColumn(
+      db,
+      'shifts',
+      'closed_by_admin',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+  }
+  if (from < 10) {
+    // Nabavna cijena uz artikal i uz stavku smjene.
+    await _addColumn(db, 'items', 'cost', 'INTEGER');
+    await _addColumn(db, 'shift_lines', 'cost', 'INTEGER');
+  }
+  if (from < 11) {
+    // Točeno piće u mililitrima i veličina flaše, uz artikal i uz stavku smjene.
+    for (final table in ['items', 'shift_lines']) {
+      await _addColumn(db, table, 'unit', "TEXT NOT NULL DEFAULT 'g'");
+      await _addColumn(db, table, 'pack', 'INTEGER');
+    }
+  }
+  if (from < 12) {
+    // Prodano iz narudžbi: koliko je naručeno i je li konobar prodano ispravio.
+    await _addColumn(db, 'shift_lines', 'ordered_qty', 'INTEGER');
+    await _addColumn(
+      db,
+      'shift_lines',
+      'sold_manual',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+  }
+  if (from < 13) await db.execute(_recipes);
+}
+
 Future<Database> openAppDatabase() async {
   final options = OpenDatabaseOptions(
-    version: 13,
+    version: schemaVersion,
     onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
     onCreate: (db, _) => createSchema(db),
-    onUpgrade: (db, from, _) async {
-      if (from < 2) {
-        await db.execute(
-          'ALTER TABLE shifts ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0',
-        );
-        await db.execute(
-          'CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)',
-        );
-      }
-      if (from < 3) {
-        await db.execute('ALTER TABLE items ADD COLUMN image_id TEXT');
-        await db.execute(
-          'CREATE TABLE images (id TEXT PRIMARY KEY, name TEXT NOT NULL, data BLOB NOT NULL)',
-        );
-      }
-      if (from < 4) await db.execute(_corrections);
-      if (from < 5) {
-        // Kuhinja i predaja novca uz smjenu, minimum i narudžba uz artikal.
-        for (final column in ['kitchen', 'cash', 'card']) {
-          await db.execute('ALTER TABLE shifts ADD COLUMN $column INTEGER');
-        }
-        for (final column in ['min_qty', 'par_qty']) {
-          await db.execute('ALTER TABLE items ADD COLUMN $column INTEGER');
-        }
-        // Ispravka predaje stare smjene nema staru vrijednost.
-        if (from >= 4) {
-          await db.execute('ALTER TABLE corrections RENAME TO corrections_old');
-          await db.execute(_corrections);
-          await db.execute(
-            'INSERT INTO corrections SELECT * FROM corrections_old',
-          );
-          await db.execute('DROP TABLE corrections_old');
-        }
-      }
-      if (from < 6) {
-        // Konobar upisuje prodano; ostatak se iz njega računa.
-        await db.execute('ALTER TABLE shift_lines ADD COLUMN sold_qty INTEGER');
-      }
-      if (from < 7) {
-        // Uloga radnika i stolovi za narudžbe.
-        await db.execute(
-          "ALTER TABLE workers ADD COLUMN role TEXT NOT NULL DEFAULT 'konobar'",
-        );
-        await db.execute(_tables);
-      }
-      if (from < 8) {
-        // Kafa u gramima: grama po porciji uz artikal i uz stavku smjene.
-        await db.execute(
-          'ALTER TABLE items ADD COLUMN portion INTEGER NOT NULL DEFAULT 1',
-        );
-        await db.execute(
-          'ALTER TABLE shift_lines ADD COLUMN portion INTEGER NOT NULL DEFAULT 1',
-        );
-      }
-      if (from < 9) {
-        // Smjena koju je zaključio gazda, kao na serveru.
-        await db.execute(
-          'ALTER TABLE shifts ADD COLUMN closed_by_admin INTEGER NOT NULL DEFAULT 0',
-        );
-      }
-      if (from < 10) {
-        // Nabavna cijena uz artikal i uz stavku smjene.
-        await db.execute('ALTER TABLE items ADD COLUMN cost INTEGER');
-        await db.execute('ALTER TABLE shift_lines ADD COLUMN cost INTEGER');
-      }
-      if (from < 11) {
-        // Točeno piće u mililitrima i veličina flaše, uz artikal i uz stavku smjene.
-        for (final table in ['items', 'shift_lines']) {
-          await db.execute(
-            "ALTER TABLE $table ADD COLUMN unit TEXT NOT NULL DEFAULT 'g'",
-          );
-          await db.execute('ALTER TABLE $table ADD COLUMN pack INTEGER');
-        }
-      }
-      if (from < 12) {
-        // Prodano iz narudžbi: koliko je naručeno i je li konobar prodano ispravio.
-        await db.execute(
-          'ALTER TABLE shift_lines ADD COLUMN ordered_qty INTEGER',
-        );
-        await db.execute(
-          'ALTER TABLE shift_lines ADD COLUMN sold_manual INTEGER NOT NULL DEFAULT 0',
-        );
-      }
-      if (from < 13) await db.execute(_recipes);
-    },
+    onUpgrade: (db, from, _) => upgradeSchema(db, from),
   );
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     sqfliteFfiInit();
