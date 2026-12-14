@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../privacy_link.dart';
 import '../role_screen.dart';
 import '../theme.dart';
 import 'pin_screen.dart';
@@ -36,10 +37,10 @@ class _VenueCodeScreenState extends State<VenueCodeScreen> {
         backgroundColor: SankoColors.navy,
         body: SafeArea(
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
-              child: Padding(
-                padding: const EdgeInsets.all(28),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(28),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 304),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -122,6 +123,8 @@ class _VenueCodeScreenState extends State<VenueCodeScreen> {
                         child: const Text('Gazda? Prijava e-mailom'),
                       ),
                     ],
+                    const SizedBox(height: 8),
+                    const PrivacyLink(),
                   ],
                 ),
               ),

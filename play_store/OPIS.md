@@ -58,9 +58,9 @@ Prvo izdanje Šanka: smjene, ulaz, rashod, stanje, predaja i narudžbe za konoba
 |---|---|
 | Kategorija | Poslovanje (*Business*) |
 | Oznake | Poslovanje, Produktivnost |
-| E-mail za kontakt | `[UPISATI: npr. info@vasadomena.ba]` |
+| E-mail za kontakt | `info@alphacode.ba` |
 | Web stranica | po želji |
-| Politika privatnosti | `https://nokee221.github.io/SANKO/privatnost.html` (vidi KONZOLA.md, korak 2) |
+| Politika privatnosti | `https://fourthwave.info/sanko/privatnost.html` (vidi KONZOLA.md, korak 2) |
 
 ## Grafika (folder `play_store/grafika/`)
 

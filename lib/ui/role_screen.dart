@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'privacy_link.dart';
 import 'theme.dart';
 import 'waiter/pin_screen.dart';
 
@@ -77,6 +78,8 @@ class RoleScreen extends StatelessWidget {
                           'Prijava e-mailom i lozinkom.',
                       onTap: () => onPick(PhoneRole.owner),
                     ),
+                    const SizedBox(height: 20),
+                    const PrivacyLink(),
                   ],
                 ),
               ),
