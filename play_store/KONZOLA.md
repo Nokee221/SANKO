@@ -29,10 +29,12 @@ storeFile=C:/Users/Cosa/sanko-upload.jks
 
 ## 2. Politika privatnosti na webu
 
-1. U `docs/privatnost.html` zamijenite `[NAZIV FIRME ILI IME I PREZIME, ADRESA]` i `[KONTAKT E-MAIL]`.
-2. Na GitHubu: **Settings → Pages → Build and deployment → Source: Deploy from a branch**,
-   branch **main**, folder **/docs**, pa **Save**.
-3. Za minut-dva stranica je na `https://nokee221.github.io/SANKO/privatnost.html`.
+Stranica je na `https://fourthwave.info/sanko/privatnost.html`. Objavljuje se sa sajtom (repozitorij
+`dime999/ForthWaveWebSite`, fajl `sanko/privatnost.html`), a `docs/privatnost.html` je ista kopija
+uz kod. Pri izmjeni promijenite oba fajla i datum na vrhu.
+
+Na istu adresu vodi link u aplikaciji (`lib/ui/privacy_link.dart`), pa se adresa ne smije mijenjati
+bez novog izdanja.
 
 ## 3. Paket za Google Play
 
@@ -89,13 +91,13 @@ međusobno, ne dijeli se lokacija, nema digitalnih kupovina.
 | Lokacija, kontakti, fotografije, zdravlje, poruke, istorija pregledanja, podaci o aplikaciji i padovima | **Ne** |
 
 Uz *Brisanje naloga*: nalog se ne pravi u aplikaciji nego ga otvarate vi, ali Google svejedno
-može tražiti link. Navedite link na politiku privatnosti, odjeljak „Vaša prava i brisanje podataka”.
+može tražiti link. Navedite `https://fourthwave.info/sanko/privatnost.html#brisanje`.
 
 **Finansijske funkcije:** *Aplikacija ne nudi finansijske funkcije* (vodi evidenciju, ne plaćanja ni kredite).
 
 **Zdravlje, vijesti, vladine aplikacije:** Ne.
 
-**Politika privatnosti:** `https://nokee221.github.io/SANKO/privatnost.html`
+**Politika privatnosti:** `https://fourthwave.info/sanko/privatnost.html`
 
 ### 4.3 Stranica u trgovini
 Tekstovi iz `OPIS.md`. Slike iz `grafika/`: ikona, naslovna grafika i 8 snimaka telefona.

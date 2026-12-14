@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -131,14 +132,21 @@ void main() {
 
   test('dok je smjena otvorena ne nudi se i ne instalira', () async {
     shift.value = true;
-    final updater = newUpdater()..start();
+    final updater = newUpdater();
     addTearDown(updater.dispose);
-    await pumpEventQueue(times: 200);
+    // Provjera radi sa pravim fajlovima, pa se čeka njen kraj, a ne određeno vrijeme.
+    final checked = Completer<void>();
+    updater.addListener(() {
+      if (!checked.isCompleted) checked.complete();
+    });
+    updater.start();
+    await checked.future;
+    await pumpEventQueue();
+    expect(downloads, 1);
     expect(updater.offer, isNull);
     await updater.install();
     expect(launched, isEmpty);
 
-    await updater.check();
     shift.value = false;
     await pumpEventQueue();
     expect(updater.offer?.version, '1.2.0');
