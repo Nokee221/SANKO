@@ -29,6 +29,7 @@ provjera stanja na serveru) važi samo za lokal kojem ga superadmin uključi. Za
 | 15 | `migrations/20261208020000_ispravke_izvjestaja_3.sql` | ispravke iz izvještaja 07.12., treći dio (bug 14: broj narudžbe po danu smjene, ne kreće od 1 u ponoć; „Moje narudžbe” po smjeni i za staru aplikaciju; bug 11: šank saznaje za storno) | da | da (`izdanja/dev/18_…`, 08.12.) | ne |
 | 16 | `migrations/20261209000000_kuhinja.sql` | **grana `kuhinja`**: jela i namirnice, normativ (`recipe_lines`), prekidač kuhinje po lokalu (`venues.kitchen_mode`, uključuje prodavac), namirnice se skidaju po normativu, iznos kuhinje iz kucanih jela. Vidi `KUHINJA_PLAN.md` | da | čeka (`izdanja/dev/19_kuhinja.sql`) | ne |
 | 17 | `migrations/20261210000000_kuhar.sql` | **grana `kuhinja`**, korak 3: uloga kuhar, jela idu na ekran kuhinje a pića na šank (samo kad lokal ima kuhinju i kuhara), „Gotovo” po mjestu (`bar_done_at`, `kitchen_done_at`), „Nema danas” (`items.sold_out_on`) | da | čeka (`izdanja/dev/20_kuhar.sql`) | ne |
+| 19 | `migrations/20261212000000_verzija_aplikacije.sql` | izdanja desktop aplikacije (`private.app_releases`, `app_release`) za automatsko ažuriranje na računaru; ne zavisi od migracije 18 (`ispravke_kuhinje`) | ne | da (11.12.) | ne |
 
 „Može ponovo: ne” znači da drugo pokretanje javlja grešku (npr. kolona već postoji). Zato prvo
 pokrenite provjeru ispod.
@@ -89,6 +90,9 @@ union all select '16 kuhinja',
   then 'da' else 'ne' end
 union all select '17 kuhar',
   case when exists (select 1 from pg_proc where proname = 'kitchen_orders')
+  then 'da' else 'ne' end
+union all select '19 verzija_aplikacije',
+  case when exists (select 1 from pg_proc where proname = 'app_release')
   then 'da' else 'ne' end;
 ```
 
