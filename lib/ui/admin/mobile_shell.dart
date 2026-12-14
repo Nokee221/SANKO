@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../common.dart';
+import '../privacy_link.dart';
 import '../theme.dart';
 import 'account.dart';
 import 'admin_session.dart';
@@ -184,6 +185,12 @@ class _Menu extends StatelessWidget {
                 context: context,
                 builder: (_) => PasswordDialog(session: session),
               ),
+            ),
+            AdminNavItem(
+              icon: Icons.privacy_tip_outlined,
+              label: 'Politika privatnosti',
+              selected: false,
+              onTap: () => openPrivacyPolicy(context),
             ),
             AdminNavItem(
               icon: Icons.logout,

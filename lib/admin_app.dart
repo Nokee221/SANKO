@@ -11,6 +11,7 @@ import 'ui/admin/admin_shell.dart';
 import 'ui/admin/mobile_shell.dart';
 import 'ui/admin/scope.dart';
 import 'ui/admin/widgets.dart';
+import 'ui/privacy_link.dart';
 import 'ui/theme.dart';
 import 'ui/vendor/vendor_panel.dart';
 import 'vendor/vendor_api.dart';
@@ -354,6 +355,10 @@ class _LoginScreenState extends State<_LoginScreen> {
                           ),
                         ),
                       ],
+                      const SizedBox(height: 8),
+                      const Center(
+                        child: PrivacyLink(color: SankoColors.muted),
+                      ),
                     ],
                   ),
                 ),

@@ -68,6 +68,8 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  # Lažni pregledač u testu linka na politiku privatnosti.
+  url_launcher_platform_interface: ^2.3.2
 
 # Paket za Microsoft Store (Windows). Alat `msix` se dodaje komandom
 # `flutter pub add --dev msix`, pa `dart run msix:create`. Vidi docs/OBJAVA_PRODAVNICE.md.

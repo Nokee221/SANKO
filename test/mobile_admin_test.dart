@@ -373,6 +373,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _shot('00_uloga');
+    expect(find.text('Politika privatnosti'), findsOneWidget);
     await tester.tap(find.text('Gazda'));
     expect(picked, [PhoneRole.owner]);
 
@@ -383,6 +384,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _shot('00b_kod_lokala');
+    expect(find.text('Politika privatnosti'), findsOneWidget);
     await tester.tap(find.text('Gazda? Prijava e-mailom'));
     expect(picked, [PhoneRole.owner, PhoneRole.owner]);
   });
