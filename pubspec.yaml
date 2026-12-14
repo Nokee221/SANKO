@@ -67,6 +67,22 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
 
+# Paket za Microsoft Store (Windows). Alat `msix` se dodaje komandom
+# `flutter pub add --dev msix`, pa `dart run msix:create`. Vidi docs/OBJAVA_PRODAVNICE.md.
+msix_config:
+  display_name: Šanko
+  msix_version: 1.0.0.0
+  logo_path: assets/brand/logo.png
+  # Samo internet (slanje smjena na server).
+  capabilities: internetClient
+  languages: bs-latn-ba, hr-hr, sr-latn-rs, en-us
+  store: true
+  # Ova tri podatka se prepisuju iz Partner Centera (Product identity) nakon
+  # rezervacije imena. Ne izmišljati ih, inače Store odbija paket.
+  # identity_name: XXXXX.Sanko
+  # publisher: CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX
+  # publisher_display_name: XXXXX
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 

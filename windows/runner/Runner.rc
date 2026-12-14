@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "ba.sanko" "\0"
-            VALUE "FileDescription", "sanko" "\0"
+            VALUE "CompanyName", "Alpha Code d.o.o." "\0"
+            VALUE "FileDescription", "Sanko" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "sanko" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 ba.sanko. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Alpha Code d.o.o. All rights reserved." "\0"
             VALUE "OriginalFilename", "sanko.exe" "\0"
-            VALUE "ProductName", "sanko" "\0"
+            VALUE "ProductName", "Sanko" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

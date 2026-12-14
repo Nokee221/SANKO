@@ -1,4 +1,4 @@
-package ba.sanko.sanko
+package com.alphacodesolutions.sanko
 
 import io.flutter.embedding.android.FlutterActivity
 

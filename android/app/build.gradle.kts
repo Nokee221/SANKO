@@ -17,7 +17,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "ba.sanko.sanko"
+    namespace = "com.alphacodesolutions.sanko"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -32,7 +32,7 @@ android {
 
     defaultConfig {
         // Oznaka aplikacije na Google Playu; poslije prve objave se ne može mijenjati.
-        applicationId = "ba.sanko.sanko"
+        applicationId = "com.alphacodesolutions.sanko"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
