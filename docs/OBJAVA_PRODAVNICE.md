@@ -69,6 +69,8 @@ Fajl za slanje: `build/app/outputs/bundle/release/app-release.aab`.
 
 ### Tehnički dio [kod]
 - [x] Bundle ID: `com.alphacodesolutions.sanko`, minimalni iOS 13.
+- [x] Samo za iPhone (`TARGETED_DEVICE_FAMILY = 1`). Na iPadu se iPhone verzija može instalirati, u telefonskom prikazu. Ako se kasnije doda iPad, trebaju i slike za iPad 13" i provjera rasporeda.
+- [x] Lokalna baza je u `Library/Application Support/baza`, koju `AppDelegate.swift` isključi iz iCloud kopije. Kopija bi na novom iPhoneu vodila istu smjenu sa dva mjesta (isto kao isključena rezervna kopija na Androidu).
 - [x] Ime ispod ikonice: **Šanko** (`CFBundleDisplayName`).
 - [x] `ITSAppUsesNonExemptEncryption = false` (samo HTTPS), pa nema pitanja o enkripciji pri svakom slanju.
 - [x] Ikonice napravljene iz logotipa (bez providnosti, kako Apple traži). Logo je 512×512, pa je 1024 ikonica uvećana; ako postoji original u većoj rezoluciji, zamijeni `Icon-App-1024x1024@1x.png` njime.
@@ -81,7 +83,9 @@ Fajl za slanje: `build/app/outputs/bundle/release/app-release.aab`.
 - [ ] U Xcodeu (`ios/Runner.xcworkspace`) → Runner → *Signing & Capabilities*: izaberi svoj **Team** (tada se `DEVELOPMENT_TEAM` upiše u projekat) i ostavi *Automatically manage signing*.
 - [ ] U App Store Connectu napravi aplikaciju sa bundle ID `com.alphacodesolutions.sanko`.
 - [ ] *App Privacy* upitnik (isti podaci kao Data safety kod Googlea), starosna oznaka, kategorija *Business*.
-- [ ] Screenshotovi: iPhone 6.9" (1320×2868 ili 1290×2796) obavezno; iPad 13" (2064×2752) obavezno jer aplikacija radi i na iPadu.
+- [ ] Screenshotovi: najmanje jedan za iPhone sa Dynamic Islandom, srednji ekran (1206×2622 ili 1179×2556). Za iPad ne trebaju dok je aplikacija samo za iPhone.
+- [ ] Mac nije obavezan: iPhone verziju može napraviti i poslati u TestFlight Codemagic (500 besplatnih minuta mjesečno). Apple prima samo verzije napravljene u Xcodeu 26 ili novijem.
+- [ ] Prije slanja na pregled isprobati aplikaciju na pravom iPhoneu preko TestFlighta.
 - [ ] Probni nalog u *App Review Information*.
 
 ### Build (na Macu)
