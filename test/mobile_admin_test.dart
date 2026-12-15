@@ -17,6 +17,7 @@ import 'package:sanko/ui/waiter/venue_code_screen.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/fake_backend.dart';
+import 'support/shots.dart' show shotScale;
 
 final _shots = Platform.environment['SANKO_SHOTS'] == '1';
 
@@ -213,9 +214,9 @@ void main() {
     });
     addTearDown(() => tester.runAsync(db.close));
     addTearDown(tester.view.reset);
-    tester.view.devicePixelRatio = 2;
+    tester.view.devicePixelRatio = shotScale;
     // Visok ekran, da snimak pokaže i ono ispod prvog ekrana; širina je telefona.
-    tester.view.physicalSize = const Size(390, 1500) * 2;
+    tester.view.physicalSize = const Size(390, 1500) * shotScale;
 
     Future<void> settle() async {
       await tester.runAsync(
