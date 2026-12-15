@@ -17,6 +17,7 @@ import 'package:sanko/waiter_app.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/fake_backend.dart';
+import 'support/shots.dart' show shotScale;
 
 final _shots = Platform.environment['SANKO_SHOTS'] == '1';
 
@@ -29,8 +30,8 @@ void _phoneScreen(WidgetTester tester) {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1280, 800);
   } else {
-    tester.view.devicePixelRatio = 2;
-    tester.view.physicalSize = const Size(390, 844) * 2;
+    tester.view.devicePixelRatio = shotScale;
+    tester.view.physicalSize = const Size(390, 844) * shotScale;
   }
 }
 
