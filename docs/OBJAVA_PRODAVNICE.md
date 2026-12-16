@@ -8,7 +8,7 @@ Checklista za Google Play, Apple App Store i Microsoft Store. Oznaka **[kod]** z
 |---|---|---|---|
 | Oznaka aplikacije | `com.alphacodesolutions.sanko` | `com.alphacodesolutions.sanko` | dobija se iz Partner Centera |
 | Ime na ekranu | Šanko | Šanko | Šanko |
-| Verzija | `version: 1.0.0+1` u `pubspec.yaml` | isto | `msix_version: 1.0.0.0` |
+| Verzija | `version: 1.1.0+2` u `pubspec.yaml` | isto | `msix_version: 1.0.0.0` |
 | Potpisivanje | `android/key.properties` + `.jks` (oba van gita) | Apple certifikat u Xcodeu | Store sam potpisuje |
 | Ikonica | logo šoljice | logo šoljice (napravljen iz `assets/brand/logo.png`) | `app_icon.ico` + `logo_path` |
 | Dozvole | samo `INTERNET` | ne traži nijednu | `internetClient` |
@@ -68,7 +68,7 @@ Fajl za slanje: `build/app/outputs/bundle/release/app-release.aab`.
 ## Apple App Store
 
 ### Tehnički dio [kod]
-- [x] Bundle ID: `com.alphacodesolutions.sanko`, minimalni iOS 13.
+- [x] Bundle ID: `com.alphacodesolutions.sanko`, minimalni iOS 15.0 (bio je 13; Flutter ga je sam podigao pri prevođenju na Macu).
 - [x] Samo za iPhone (`TARGETED_DEVICE_FAMILY = 1`). Na iPadu se iPhone verzija može instalirati, u telefonskom prikazu. Ako se kasnije doda iPad, trebaju i slike za iPad 13" i provjera rasporeda.
 - [x] Lokalna baza je u `Library/Application Support/baza`, koju `AppDelegate.swift` isključi iz iCloud kopije. Kopija bi na novom iPhoneu vodila istu smjenu sa dva mjesta (isto kao isključena rezervna kopija na Androidu).
 - [x] Ime ispod ikonice: **Šanko** (`CFBundleDisplayName`).
@@ -78,12 +78,14 @@ Fajl za slanje: `build/app/outputs/bundle/release/app-release.aab`.
 - [ ] *Privacy manifest* (`PrivacyInfo.xcprivacy`): paketi (`shared_preferences`, `path_provider`, `sqflite`…) donose svoje. Ako Xcode pri slanju prijavi upozorenje „missing privacy manifest“, dodaj fajl u Xcodeu (File → New → App Privacy) i navedi `NSPrivacyAccessedAPICategoryUserDefaults` sa razlogom `CA92.1`.
 
 ### Šta moraš ti
-- [ ] **Mac sa Xcodeom.** iOS build se ne može napraviti na Windowsu (alternativa: Codemagic ili GitHub Actions sa macOS mašinom).
+Korak po korak za App Store Connect (App Privacy, starosna ocjena, demo lokal, napomena za recenzenta) je u `app_store/KONZOLA.md`, a tekstovi za stranicu u `app_store/OPIS.md`.
+
+- [x] **Mac sa Xcodeom.** Na Macu su Xcode 26.3 i Flutter 3.47.9; produkcijska verzija se prevodi bez greške. iOS build se ne može napraviti na Windowsu (alternativa: Codemagic ili GitHub Actions sa macOS mašinom).
 - [ ] Apple Developer Program (99 USD godišnje): https://developer.apple.com/programs/ — kao firma treba D-U-N-S broj.
 - [ ] U Xcodeu (`ios/Runner.xcworkspace`) → Runner → *Signing & Capabilities*: izaberi svoj **Team** (tada se `DEVELOPMENT_TEAM` upiše u projekat) i ostavi *Automatically manage signing*.
 - [ ] U App Store Connectu napravi aplikaciju sa bundle ID `com.alphacodesolutions.sanko`.
 - [ ] *App Privacy* upitnik (isti podaci kao Data safety kod Googlea), starosna oznaka, kategorija *Business*.
-- [ ] Screenshotovi: najmanje jedan za iPhone sa Dynamic Islandom, srednji ekran (1206×2622 ili 1179×2556). Za iPad ne trebaju dok je aplikacija samo za iPhone.
+- [x] Screenshotovi: 8 slika 1206×2622 u `app_store/grafika/` (pravi ih `tool/app_store_grafika.py`). Za iPad ne trebaju dok je aplikacija samo za iPhone.
 - [ ] Mac nije obavezan: iPhone verziju može napraviti i poslati u TestFlight Codemagic (500 besplatnih minuta mjesečno). Apple prima samo verzije napravljene u Xcodeu 26 ili novijem.
 - [ ] Prije slanja na pregled isprobati aplikaciju na pravom iPhoneu preko TestFlighta.
 - [ ] Probni nalog u *App Review Information*.
