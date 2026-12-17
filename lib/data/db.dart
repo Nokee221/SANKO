@@ -238,6 +238,10 @@ Future<void> upgradeSchema(Database db, int from) async {
   if (from < 13) await db.execute(_recipes);
 }
 
+/// Folder za lokalnu bazu na iPhoneu, u Library/Application Support. AppDelegate.swift ga
+/// pri pokretanju isključi iz iCloud kopije, pa se mora zvati isto kao tamo.
+const iosDbFolder = 'baza';
+
 Future<Database> openAppDatabase() async {
   final options = OpenDatabaseOptions(
     version: schemaVersion,
@@ -249,6 +253,17 @@ Future<Database> openAppDatabase() async {
     sqfliteFfiInit();
     final dir = await getApplicationSupportDirectory();
     return databaseFactoryFfi.openDatabase(
+      p.join(dir.path, localDbName),
+      options: options,
+    );
+  }
+  if (Platform.isIOS) {
+    // Ne u Documents, koji ide u iCloud kopiju i na novi iPhone: baza nosi oznaku
+    // uređaja i otvorenu smjenu, pa bi kopija vodila istu smjenu sa dva mjesta.
+    final support = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(support.path, iosDbFolder));
+    await dir.create(recursive: true);
+    return databaseFactory.openDatabase(
       p.join(dir.path, localDbName),
       options: options,
     );

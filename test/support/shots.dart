@@ -10,14 +10,18 @@ final shotsEnabled = Platform.environment['SANKO_SHOTS'] == '1';
 /// Sa SANKO_DESKTOP=1 ekrani se snimaju u prozoru računara, u test/shots/racunar/.
 final desktopShots = Platform.environment['SANKO_DESKTOP'] == '1';
 
+/// Gustina snimaka telefona: 2 za Google Play, 3 za App Store (SANKO_SCALE=3).
+final shotScale =
+    double.tryParse(Platform.environment['SANKO_SCALE'] ?? '') ?? 2;
+
 /// Ekran telefona, ili prozor na računaru.
 void phoneScreen(WidgetTester tester) {
   if (desktopShots) {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1280, 800);
   } else {
-    tester.view.devicePixelRatio = 2;
-    tester.view.physicalSize = const Size(390, 844) * 2;
+    tester.view.devicePixelRatio = shotScale;
+    tester.view.physicalSize = const Size(390, 844) * shotScale;
   }
 }
 
