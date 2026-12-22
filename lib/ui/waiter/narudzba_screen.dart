@@ -345,7 +345,7 @@ class _NarudzbaScreenState extends State<NarudzbaScreen> {
           ];
     final grid = GridView(
       padding: const EdgeInsets.all(16),
-      gridDelegate: itemGridDelegate(withImages: _images.isNotEmpty),
+      gridDelegate: itemGridDelegate(context, withImages: _images.isNotEmpty),
       children: [
         for (final item in shown)
           Opacity(
@@ -888,18 +888,28 @@ class _MojeNarudzbeScreenState extends State<MojeNarudzbeScreen> {
               width: double.infinity,
               child: SegmentedButton<_MyTab>(
                 showSelectedIcon: false,
+                // Uže margine, da „Moja prodaja” stane u jedan red.
+                style: SegmentedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                ),
                 segments: [
                   ButtonSegment(
                     value: _MyTab.open,
-                    label: Text('U toku (${open.length})'),
+                    label: Text(
+                      'U toku (${open.length})',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                   ButtonSegment(
                     value: _MyTab.finished,
-                    label: Text('Gotove (${finished.length})'),
+                    label: Text(
+                      'Gotove (${finished.length})',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                   const ButtonSegment(
                     value: _MyTab.sales,
-                    label: Text('Moja prodaja'),
+                    label: Text('Moja prodaja', textAlign: TextAlign.center),
                   ),
                 ],
                 selected: {_tab},

@@ -210,14 +210,18 @@ class ModeButton extends StatelessWidget {
   }
 }
 
-/// Mreža kvadratića artikala; sa slikama su kvadratići viši.
-SliverGridDelegate itemGridDelegate({required bool withImages}) =>
-    SliverGridDelegateWithMaxCrossAxisExtent(
-      maxCrossAxisExtent: 130,
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: withImages ? 0.86 : 1.12,
-    );
+/// Mreža kvadratića artikala. Visina prati sadržaj (slika, naziv u dva reda i broj),
+/// pa ništa ne ispada ni na uskom telefonu ni kad je uključen veći tekst.
+SliverGridDelegate itemGridDelegate(
+  BuildContext context, {
+  required bool withImages,
+}) => SliverGridDelegateWithMaxCrossAxisExtent(
+  maxCrossAxisExtent: 130,
+  mainAxisSpacing: 10,
+  crossAxisSpacing: 10,
+  mainAxisExtent:
+      (withImages ? 72 : 40) + MediaQuery.textScalerOf(context).scale(61),
+);
 
 class _UlazData {
   const _UlazData(this.lines, this.draft, this.images);
@@ -354,7 +358,10 @@ class UlazScreen extends StatelessWidget {
           child: GridView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
-            gridDelegate: itemGridDelegate(withImages: data.images.isNotEmpty),
+            gridDelegate: itemGridDelegate(
+              context,
+              withImages: data.images.isNotEmpty,
+            ),
             children: [
               for (final l in data.lines)
                 ItemTile(

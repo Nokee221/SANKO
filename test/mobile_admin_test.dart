@@ -12,7 +12,10 @@ import 'package:sanko/data/models.dart';
 import 'package:sanko/data/repository.dart';
 import 'package:sanko/ui/admin/mobile_shell.dart';
 import 'package:sanko/ui/admin/scope.dart';
+import 'package:sanko/ui/admin/workers_page.dart';
 import 'package:sanko/ui/role_screen.dart';
+import 'package:sanko/ui/waiter/item_tile.dart';
+import 'package:sanko/ui/waiter/ulaz_screen.dart';
 import 'package:sanko/ui/waiter/venue_code_screen.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -105,6 +108,13 @@ class _StatsRepo extends Repository {
       WorkerItem(itemId: 'i', name: 'VODA', qty: 18, amount: 3600),
     ],
   );
+}
+
+class _MultiWaiterRepo extends Repository {
+  _MultiWaiterRepo(super.db);
+
+  @override
+  Future<bool> multiWaiter() async => true;
 }
 
 /// Lokal sa tri smjene danas: Amra sa manjkom, Bakir tačno, i Amrina otvorena smjena.
@@ -360,6 +370,97 @@ void main() {
     await go('Stolovi');
     expect(find.text('Obavještenja'), findsNothing, reason: 'za sada skriveno');
   });
+
+  // Uzak telefon, dugo ime, lokal sa više konobara i kuhinjom: ime radnika je ranije
+  // bilo istisnuto na jedno slovo po redu, a meni je ispadao sa ekrana.
+  for (final scale in [1.0, 1.3]) {
+    testWidgets('Radnici na uskom telefonu, tekst $scale×', (tester) async {
+      late Database db;
+      late Repository repo;
+      await tester.runAsync(() async {
+        db = await openTestDb(isolate: false);
+        repo = _MultiWaiterRepo(db);
+        await repo.addWorker(name: 'Amra Hadžimuratović', pin: '1111');
+        await repo.addWorker(name: 'Bakir', pin: '2222');
+        await repo.addWorker(
+          name: 'Kemal',
+          pin: '3333',
+          role: WorkerRole.kuhar,
+        );
+      });
+      addTearDown(() => tester.runAsync(db.close));
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 2;
+      tester.view.physicalSize = const Size(360, 740) * 2;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await tester.pumpWidget(
+        SankoMaterialApp(
+          home: AdminScope(
+            data: repo,
+            child: const Scaffold(body: WorkersPage()),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pumpAndSettle();
+      await _shot('16_radnici_uzak_$scale');
+
+      expect(find.text('Šef smjene'), findsNWidgets(2));
+      expect(tester.getSize(find.text('Bakir')).height, lessThan(40));
+      expect(
+        tester.getSize(find.text('Amra Hadžimuratović')).height,
+        lessThan(70),
+      );
+      for (final menu in find.byTooltip('Još').evaluate()) {
+        final box = menu.renderObject! as RenderBox;
+        final right = box.localToGlobal(Offset(box.size.width, 0)).dx;
+        expect(right, lessThanOrEqualTo(360));
+      }
+    });
+
+    testWidgets('kvadratić artikla ne prelama broj, tekst $scale×', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 2;
+      tester.view.physicalSize = const Size(360, 740) * 2;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final image = File('assets/brand/logo.png').readAsBytesSync();
+      for (final withImages in [true, false]) {
+        await tester.pumpWidget(
+          SankoMaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => GridView(
+                  padding: const EdgeInsets.all(16),
+                  gridDelegate: itemGridDelegate(
+                    context,
+                    withImages: withImages,
+                  ),
+                  children: [
+                    ItemTile(
+                      name: 'TOPLA ČOKOLADA',
+                      color: Colors.teal,
+                      image: withImages ? image : null,
+                      value: '12',
+                      onTap: () {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
 
   testWidgets('telefon pita ko ga koristi, a konobar može preći na gazdu', (
     tester,

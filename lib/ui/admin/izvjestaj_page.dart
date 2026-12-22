@@ -495,90 +495,94 @@ class _Bars extends StatelessWidget {
   Widget build(BuildContext context) {
     final max = values.fold(0, (a, b) => b > a ? b : a);
     final top = values.indexOf(max);
-    return Column(
-      children: [
-        SizedBox(
-          height: _height + 22,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (final (i, v) in values.indexed)
-                Expanded(
-                  child: Tooltip(
-                    message: tooltip(i, v),
-                    waitDuration: Duration.zero,
-                    child: Container(
-                      // Cijela kolona prima prelaz mišem, ne samo stubić.
-                      color: Colors.transparent,
-                      padding: const EdgeInsets.symmetric(horizontal: 1),
-                      alignment: Alignment.bottomCenter,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          // Oznaka smije biti šira od uskog stubića.
-                          if (i == top && max > 0)
-                            SizedBox(
-                              height: 14,
-                              child: OverflowBox(
-                                minWidth: 0,
-                                maxWidth: 80,
-                                child: Text(
-                                  softWrap: false,
-                                  fmtMoney(v).split(',').first,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: SankoColors.ink,
-                                    fontFeatures: tabularFigures,
+    // Grafikon ima stalnu visinu, pa brojevi uz stubiće ne prate veći tekst telefona.
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1,
+      child: Column(
+        children: [
+          SizedBox(
+            height: _height + 22,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final (i, v) in values.indexed)
+                  Expanded(
+                    child: Tooltip(
+                      message: tooltip(i, v),
+                      waitDuration: Duration.zero,
+                      child: Container(
+                        // Cijela kolona prima prelaz mišem, ne samo stubić.
+                        color: Colors.transparent,
+                        padding: const EdgeInsets.symmetric(horizontal: 1),
+                        alignment: Alignment.bottomCenter,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            // Oznaka smije biti šira od uskog stubića.
+                            if (i == top && max > 0)
+                              SizedBox(
+                                height: 14,
+                                child: OverflowBox(
+                                  minWidth: 0,
+                                  maxWidth: 80,
+                                  child: Text(
+                                    softWrap: false,
+                                    fmtMoney(v).split(',').first,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: SankoColors.ink,
+                                      fontFeatures: tabularFigures,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          const SizedBox(height: 4),
-                          Container(
-                            height: max == 0 ? 0 : _height * v / max,
-                            constraints: const BoxConstraints(maxWidth: 28),
-                            decoration: const BoxDecoration(
-                              color: SankoColors.navy,
-                              borderRadius: BorderRadius.vertical(
-                                top: Radius.circular(4),
+                            const SizedBox(height: 4),
+                            Container(
+                              height: max == 0 ? 0 : _height * v / max,
+                              constraints: const BoxConstraints(maxWidth: 28),
+                              decoration: const BoxDecoration(
+                                color: SankoColors.navy,
+                                borderRadius: BorderRadius.vertical(
+                                  top: Radius.circular(4),
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Container(height: 1, color: SankoColors.line),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              for (final l in labels)
+                Expanded(
+                  child: SizedBox(
+                    height: 14,
+                    child: OverflowBox(
+                      minWidth: 0,
+                      maxWidth: 80,
+                      child: Text(
+                        l,
+                        textAlign: TextAlign.center,
+                        softWrap: false,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: SankoColors.muted,
+                        ),
                       ),
                     ),
                   ),
                 ),
             ],
           ),
-        ),
-        Container(height: 1, color: SankoColors.line),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            for (final l in labels)
-              Expanded(
-                child: SizedBox(
-                  height: 14,
-                  child: OverflowBox(
-                    minWidth: 0,
-                    maxWidth: 80,
-                    child: Text(
-                      l,
-                      textAlign: TextAlign.center,
-                      softWrap: false,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: SankoColors.muted,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -819,9 +823,7 @@ class _TopItems extends StatelessWidget {
                       child: Tooltip(
                         message: 'Zarada: prodajna minus nabavna vrijednost',
                         child: Text(
-                          item.profit == null
-                              ? '–'
-                              : '+${fmtKm(item.profit!)}',
+                          item.profit == null ? '–' : '+${fmtKm(item.profit!)}',
                           textAlign: TextAlign.right,
                           style: const TextStyle(
                             color: SankoColors.profit,

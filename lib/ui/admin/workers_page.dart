@@ -119,44 +119,18 @@ class WorkersPage extends StatelessWidget {
                                   10,
                                   10,
                                 ),
-                                child: Row(
-                                  children: [
-                                    CircleAvatar(
-                                      radius: 18,
-                                      backgroundColor: SankoColors.navy,
-                                      child: Text(
-                                        w.name.substring(0, 1).toUpperCase(),
-                                        style: const TextStyle(
-                                          color: SankoColors.brass,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
+                                child: _WorkerRow(
+                                  worker: w,
+                                  multiWaiter: multiWaiter,
+                                  kitchen: kitchen,
+                                  menu: _WorkerMenu(
+                                    onPin: () => showDialog<void>(
+                                      context: context,
+                                      builder: (_) => _PinDialog(worker: w),
                                     ),
-                                    const SizedBox(width: 14),
-                                    Expanded(
-                                      child: w.role == WorkerRole.konobar
-                                          ? _StatsLink(worker: w)
-                                          : Text(
-                                              w.name,
-                                              style: const TextStyle(
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                    ),
-                                    if (multiWaiter &&
-                                        w.role == WorkerRole.konobar)
-                                      _LeadChip(worker: w),
-                                    _RoleButton(worker: w, kitchen: kitchen),
-                                    _WorkerMenu(
-                                      onPin: () => showDialog<void>(
-                                        context: context,
-                                        builder: (_) => _PinDialog(worker: w),
-                                      ),
-                                      onLogout: () => _logout(context, w),
-                                      onRemove: () => _remove(context, w),
-                                    ),
-                                  ],
+                                    onLogout: () => _logout(context, w),
+                                    onRemove: () => _remove(context, w),
+                                  ),
                                 ),
                               ),
                             ],
@@ -168,6 +142,84 @@ class WorkersPage extends StatelessWidget {
                 ],
               );
             },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Radnik u listi. Na računaru je sve u jednom redu; na telefonu su uloga i oznaka
+/// šefa ispod imena, da ime uvijek ima mjesta.
+class _WorkerRow extends StatelessWidget {
+  const _WorkerRow({
+    required this.worker,
+    required this.multiWaiter,
+    required this.kitchen,
+    required this.menu,
+  });
+
+  final Worker worker;
+  final bool multiWaiter;
+  final bool kitchen;
+  final Widget menu;
+
+  @override
+  Widget build(BuildContext context) {
+    final waiter = worker.role == WorkerRole.konobar;
+    final avatar = CircleAvatar(
+      radius: 18,
+      backgroundColor: SankoColors.navy,
+      child: Text(
+        worker.name.substring(0, 1).toUpperCase(),
+        style: const TextStyle(
+          color: SankoColors.brass,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+    final name = waiter
+        ? _StatsLink(worker: worker)
+        : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Text(
+              worker.name,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+          );
+    final controls = [
+      if (multiWaiter && waiter) _LeadChip(worker: worker),
+      _RoleButton(worker: worker, kitchen: kitchen),
+    ];
+    if (!isCompact(context)) {
+      return Row(
+        children: [
+          avatar,
+          const SizedBox(width: 8),
+          Expanded(child: name),
+          ...controls,
+          menu,
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            avatar,
+            const SizedBox(width: 8),
+            Expanded(child: name),
+            menu,
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 42),
+          child: Wrap(
+            spacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            // Uloga prva, pa oznaka šefa.
+            children: controls.reversed.toList(),
           ),
         ),
       ],

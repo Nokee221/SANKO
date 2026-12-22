@@ -1597,8 +1597,11 @@ class _CorrectShiftDialogState extends State<_CorrectShiftDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Jedinica je uz naziv: u uskom polju se oznaka ne bi vidjela cijela.
                   Text(
-                    l.name,
+                    l.kind == ItemKind.counter
+                        ? '${l.name} (${l.unit.symbol})'
+                        : l.name,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 8),
@@ -1609,9 +1612,7 @@ class _CorrectShiftDialogState extends State<_CorrectShiftDialog> {
                           _received[l.itemId]!,
                           'primljeno-${l.itemId}',
                           width: null,
-                          label: l.kind == ItemKind.counter
-                              ? 'Primljeno (${l.unit.symbol})'
-                              : 'Primljeno',
+                          label: 'Primljeno',
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1620,9 +1621,7 @@ class _CorrectShiftDialogState extends State<_CorrectShiftDialog> {
                           _closing[l.itemId]!,
                           'ostatak-${l.itemId}',
                           width: null,
-                          label: l.kind == ItemKind.counter
-                              ? 'Ostatak (${l.unit.symbol})'
-                              : 'Ostatak',
+                          label: 'Ostatak',
                         ),
                       ),
                       SizedBox(
@@ -2099,6 +2098,11 @@ class _MoneyField extends StatelessWidget {
         decoration: InputDecoration(
           isDense: true,
           labelText: label,
+          // U uskom polju oznaka stane cijela samo kad je mala, iznad iznosa.
+          floatingLabelBehavior: compact ? FloatingLabelBehavior.always : null,
+          contentPadding: compact
+              ? const EdgeInsets.symmetric(horizontal: 12, vertical: 14)
+              : null,
           suffixText: compact ? null : 'KM',
         ),
         onChanged: (_) => onChanged?.call(),
@@ -2249,7 +2253,8 @@ class _HandoverDialogState extends State<_HandoverDialog> {
             TextField(
               controller: _note,
               decoration: const InputDecoration(
-                labelText: 'Razlog (npr. konobar donio ostatak novca)',
+                labelText: 'Razlog',
+                helperText: 'npr. konobar donio ostatak novca',
               ),
             ),
           ],
@@ -2610,9 +2615,10 @@ class _Expenses extends StatelessWidget {
         for (final e in expenses[s.id]!) (s, e),
     ];
     const muted = TextStyle(color: SankoColors.muted, fontSize: 13);
+    final compact = isCompact(context);
     return Card(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 116),
+        constraints: BoxConstraints(minHeight: compact ? 0 : 116),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
           child: Column(
@@ -2639,15 +2645,25 @@ class _Expenses extends StatelessWidget {
                         child: Text(fmtTime(e.createdAt), style: muted),
                       ),
                       Expanded(
-                        child: Text(
-                          e.description,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              e.description,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            // Telefon: ime ide ispod opisa, da ga ne istisne.
+                            if (showShift && compact)
+                              Text(s.workerName, style: muted),
+                          ],
                         ),
                       ),
-                      if (showShift)
+                      if (compact)
+                        const SizedBox(width: 12)
+                      else if (showShift)
                         Padding(
                           padding: const EdgeInsets.only(right: 16),
                           child: Text(s.workerName, style: muted),

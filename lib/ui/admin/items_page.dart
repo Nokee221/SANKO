@@ -80,6 +80,7 @@ class ItemsPage extends StatelessWidget {
                 children: [
                   Text(
                     item.name,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 15,
@@ -185,7 +186,10 @@ class ItemsPage extends StatelessWidget {
               height: 46,
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.upload_file_outlined),
-                label: const Text('Uvezi iz Excela'),
+                // Na telefonu kraće, da uz njega stane cijelo „Novi artikal”.
+                label: Text(
+                  isCompact(context) ? 'Iz Excela' : 'Uvezi iz Excela',
+                ),
                 onPressed: () => importItemsFromExcel(
                   context,
                   existing: items,
@@ -1386,6 +1390,7 @@ class _AddStockDialogState extends State<_AddStockDialog> {
               keyboardType: TextInputType.numberWithOptions(decimal: _liters),
               decoration: InputDecoration(
                 labelText: 'Koliko je stiglo ($_unitLabel)',
+                helperMaxLines: 2,
                 helperText: 'Sabira se sa stanjem koje artikal već ima.',
               ),
               onSubmitted: (_) => _busy ? null : _save(),

@@ -355,6 +355,7 @@ class _StanjeScreenState extends State<StanjeScreen> {
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(16),
                     gridDelegate: itemGridDelegate(
+                      context,
                       withImages: images.isNotEmpty,
                     ),
                     children: [

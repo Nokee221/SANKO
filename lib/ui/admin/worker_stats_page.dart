@@ -449,90 +449,94 @@ class _Bars extends StatelessWidget {
   Widget build(BuildContext context) {
     final max = values.fold(0, (a, b) => b > a ? b : a);
     final top = values.indexOf(max);
-    return Column(
-      children: [
-        SizedBox(
-          height: _height + 22,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (final (i, v) in values.indexed)
-                Expanded(
-                  child: Tooltip(
-                    message: tooltip(i, v),
-                    waitDuration: Duration.zero,
-                    child: Container(
-                      color: Colors.transparent,
-                      padding: const EdgeInsets.symmetric(horizontal: 1),
-                      alignment: Alignment.bottomCenter,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          if (i == top && max > 0)
-                            SizedBox(
-                              height: 14,
-                              child: OverflowBox(
-                                minWidth: 0,
-                                maxWidth: 80,
-                                child: Text(
-                                  fmtMoney(v).split(',').first,
-                                  softWrap: false,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: SankoColors.ink,
-                                    fontFeatures: tabularFigures,
+    // Grafikon ima stalnu visinu, pa brojevi uz stubiće ne prate veći tekst telefona.
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1,
+      child: Column(
+        children: [
+          SizedBox(
+            height: _height + 22,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final (i, v) in values.indexed)
+                  Expanded(
+                    child: Tooltip(
+                      message: tooltip(i, v),
+                      waitDuration: Duration.zero,
+                      child: Container(
+                        color: Colors.transparent,
+                        padding: const EdgeInsets.symmetric(horizontal: 1),
+                        alignment: Alignment.bottomCenter,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (i == top && max > 0)
+                              SizedBox(
+                                height: 14,
+                                child: OverflowBox(
+                                  minWidth: 0,
+                                  maxWidth: 80,
+                                  child: Text(
+                                    fmtMoney(v).split(',').first,
+                                    softWrap: false,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: SankoColors.ink,
+                                      fontFeatures: tabularFigures,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          const SizedBox(height: 4),
-                          Container(
-                            height: max == 0 ? 0 : _height * v / max,
-                            constraints: const BoxConstraints(maxWidth: 28),
-                            decoration: BoxDecoration(
-                              color: i == top
-                                  ? SankoColors.navy
-                                  : SankoColors.navy.withValues(alpha: 0.7),
-                              borderRadius: const BorderRadius.vertical(
-                                top: Radius.circular(4),
+                            const SizedBox(height: 4),
+                            Container(
+                              height: max == 0 ? 0 : _height * v / max,
+                              constraints: const BoxConstraints(maxWidth: 28),
+                              decoration: BoxDecoration(
+                                color: i == top
+                                    ? SankoColors.navy
+                                    : SankoColors.navy.withValues(alpha: 0.7),
+                                borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(4),
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Container(height: 1, color: SankoColors.line),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              for (final l in labels)
+                Expanded(
+                  child: SizedBox(
+                    height: 14,
+                    child: OverflowBox(
+                      minWidth: 0,
+                      maxWidth: 80,
+                      child: Text(
+                        l,
+                        textAlign: TextAlign.center,
+                        softWrap: false,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: SankoColors.muted,
+                        ),
                       ),
                     ),
                   ),
                 ),
             ],
           ),
-        ),
-        Container(height: 1, color: SankoColors.line),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            for (final l in labels)
-              Expanded(
-                child: SizedBox(
-                  height: 14,
-                  child: OverflowBox(
-                    minWidth: 0,
-                    maxWidth: 80,
-                    child: Text(
-                      l,
-                      textAlign: TextAlign.center,
-                      softWrap: false,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: SankoColors.muted,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -593,7 +597,7 @@ class _TopItemsState extends State<_TopItems> {
                           ),
                         ),
                         SizedBox(
-                          width: 92,
+                          width: MediaQuery.textScalerOf(context).scale(92),
                           child: Text(
                             fmtKm(item.amount),
                             textAlign: TextAlign.right,
@@ -654,40 +658,52 @@ class _LedShifts extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  '${weekdayName(s.businessDate)}, ${fmtDate(s.businessDate)} · '
-                  '${s.seq}. smjena',
+                  // Telefon: datum i smjena u dva reda, bez dana u sedmici.
+                  isCompact(context)
+                      ? '${fmtDate(s.businessDate)}\n${s.seq}. smjena'
+                      : '${weekdayName(s.businessDate)}, '
+                            '${fmtDate(s.businessDate)} · ${s.seq}. smjena',
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
-              Text(
-                fmtKm(s.revenue),
-                style: const TextStyle(fontFeatures: tabularFigures),
-              ),
-              SizedBox(
-                width: 110,
-                child: Text(
-                  switch (s.difference) {
-                    null => 'bez predaje',
-                    0 => 'tačno',
-                    final d when d < 0 => 'manjak ${fmtMoney(-d)}',
-                    final d => 'višak ${fmtMoney(d)}',
-                  },
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: tabularFigures,
-                    color: switch (s.difference) {
-                      null => SankoColors.muted,
-                      final d when d < 0 => error,
-                      _ => SankoColors.profit,
-                    },
-                  ),
-                ),
-              ),
+              // Telefon: iznos i razlika jedno ispod drugog, da datum ostane cijel.
+              if (isCompact(context))
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [_revenue(s), _difference(s, error)],
+                )
+              else ...[
+                _revenue(s),
+                SizedBox(width: 110, child: _difference(s, error)),
+              ],
             ],
           ),
         ],
       ],
     );
   }
+
+  Widget _revenue(ShiftSummary s) => Text(
+    fmtKm(s.revenue),
+    style: const TextStyle(fontFeatures: tabularFigures),
+  );
+
+  Widget _difference(ShiftSummary s, Color error) => Text(
+    switch (s.difference) {
+      null => 'bez predaje',
+      0 => 'tačno',
+      final d when d < 0 => 'manjak ${fmtMoney(-d)}',
+      final d => 'višak ${fmtMoney(d)}',
+    },
+    textAlign: TextAlign.right,
+    style: TextStyle(
+      fontWeight: FontWeight.w700,
+      fontFeatures: tabularFigures,
+      color: switch (s.difference) {
+        null => SankoColors.muted,
+        final d when d < 0 => error,
+        _ => SankoColors.profit,
+      },
+    ),
+  );
 }
