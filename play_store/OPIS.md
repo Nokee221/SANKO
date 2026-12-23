@@ -52,6 +52,12 @@ Vaši podaci su vaši: svaki lokal vidi samo svoje podatke, PIN-ovi se čuvaju �
 Prvo izdanje Šanka: smjene, ulaz, rashod, stanje, predaja i narudžbe za konobare, te obračun, zarada, stanje robe i izvještaji za gazdu.
 ```
 
+## Šta je novo (bilješka uz izdanje 1.1.1)
+
+```
+Bolji prikaz na telefonu: pregledniji spisak radnika, uredniji obračun i statistika, te kvadratići artikala u koje staju i duži nazivi i veća slova.
+```
+
 ## Ostalo na stranici
 
 | Polje | Vrijednost |

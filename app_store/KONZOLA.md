@@ -162,7 +162,7 @@ The app works offline and sends the data when the connection returns. Starting a
 
 ## 9. Verzija i slanje na pregled
 
-1. Prije svakog slanja povećati broj iza `+` u `pubspec.yaml` (trenutno `1.1.0+2`).
+1. Prije svakog slanja povećati broj iza `+` u `pubspec.yaml` (trenutno `1.1.1+3`).
 2. Napraviti potpisanu verziju na Macu i poslati je u TestFlight (vidi
    `docs/OBJAVA_PRODAVNICE.md`). Apple je obradi za 10 do 30 minuta.
 3. **TestFlight:** dodati sebe i Adema kao interne testere i isprobati na pravom iPhoneu, sa

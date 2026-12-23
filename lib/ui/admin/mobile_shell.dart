@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../common.dart';
 import '../privacy_link.dart';
@@ -74,19 +75,22 @@ class _MobileAdminShellState extends State<MobileAdminShell> {
         width: 288,
         backgroundColor: SankoColors.navy,
         shape: const RoundedRectangleBorder(),
-        child: Builder(
-          builder: (context) => _Menu(
-            pages: _pages,
-            index: _index,
-            session: widget.session,
-            onSwitchToWaiter: widget.onSwitchToWaiter,
-            onSelect: (i) {
-              Scaffold.of(context).closeDrawer();
-              setState(() {
-                _index = i;
-                _opened.add(i);
-              });
-            },
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light,
+          child: Builder(
+            builder: (context) => _Menu(
+              pages: _pages,
+              index: _index,
+              session: widget.session,
+              onSwitchToWaiter: widget.onSwitchToWaiter,
+              onSelect: (i) {
+                Scaffold.of(context).closeDrawer();
+                setState(() {
+                  _index = i;
+                  _opened.add(i);
+                });
+              },
+            ),
           ),
         ),
       ),

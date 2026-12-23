@@ -4,6 +4,7 @@ import '../../data/admin_data.dart';
 import '../../data/models.dart';
 import '../../data/orders.dart';
 import '../../domain/obracun.dart';
+import '../common.dart';
 import '../format.dart';
 import '../theme.dart';
 import 'layout.dart';
@@ -210,7 +211,7 @@ class _ItemHistoryState extends State<ItemHistory> {
 
     return ListView(
       controller: widget.scroll,
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      padding: EdgeInsets.fromLTRB(20, 8, 20, 24 + bottomInset(context)),
       children: [
         Row(
           children: [

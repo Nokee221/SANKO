@@ -95,7 +95,7 @@ Ispravke i poboljšanja.
 | Marketinški link (*Marketing URL*) | ne treba, isti je kao link za podršku |
 | Autorska prava (*Copyright*) | `2026 Alpha Code d.o.o.` |
 | Cijena | Besplatno (Free) |
-| Verzija | `1.1.0`, isto kao u `pubspec.yaml` |
+| Verzija | `1.1.1`, isto kao u `pubspec.yaml` |
 
 ## Slike (folder `app_store/grafika/`)
 

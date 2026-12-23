@@ -950,7 +950,7 @@ class _MojeNarudzbeScreenState extends State<MojeNarudzbeScreen> {
 
   Widget _list(List<Order> orders, {required String empty}) {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomInset(context)),
       children: [
         if (orders.isEmpty)
           Padding(
@@ -1014,7 +1014,12 @@ class MySalesView extends StatelessWidget {
     return ListView(
       shrinkWrap: shrinkWrap,
       physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        shrinkWrap ? 16 : 16 + bottomInset(context),
+      ),
       children: [
         Card(
           child: Padding(

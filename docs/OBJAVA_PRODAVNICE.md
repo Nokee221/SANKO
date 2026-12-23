@@ -8,7 +8,7 @@ Checklista za Google Play, Apple App Store i Microsoft Store. Oznaka **[kod]** z
 |---|---|---|---|
 | Oznaka aplikacije | `com.alphacodesolutions.sanko` | `com.alphacodesolutions.sanko` | dobija se iz Partner Centera |
 | Ime na ekranu | Šanko | Šanko | Šanko |
-| Verzija | `version: 1.1.0+2` u `pubspec.yaml` | isto | `msix_version: 1.0.0.0` |
+| Verzija | `version: 1.1.1+3` u `pubspec.yaml` | isto | `msix_version: 1.1.1.0` |
 | Potpisivanje | `android/key.properties` + `.jks` (oba van gita) | Apple certifikat u Xcodeu | Store sam potpisuje |
 | Ikonica | logo šoljice | logo šoljice (napravljen iz `assets/brand/logo.png`) | `app_icon.ico` + `logo_path` |
 | Dozvole | samo `INTERNET` | ne traži nijednu | `internetClient` |

@@ -383,7 +383,12 @@ class _SankScreenState extends State<SankScreen> {
                     ],
                   )
                 : ListView(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+                    padding: EdgeInsets.fromLTRB(
+                      12,
+                      12,
+                      12,
+                      24 + bottomInset(context),
+                    ),
                     children: [
                       for (final o in orders)
                         _OrderCard(

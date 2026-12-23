@@ -188,3 +188,8 @@ Future<bool> confirm(
   );
   return result ?? false;
 }
+
+/// Visina sistemske trake na dnu ekrana. Od Androida 15 aplikacija se crta i ispod
+/// nje, pa liste dodaju ovaj razmak da zadnji red ne ostane pokriven.
+double bottomInset(BuildContext context) =>
+    MediaQuery.paddingOf(context).bottom;

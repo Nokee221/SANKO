@@ -609,7 +609,7 @@ class _MojaSmjenaScreenState extends State<MojaSmjenaScreen> {
             )
           : ReadableWidth(
               child: ListView(
-                padding: const EdgeInsets.only(bottom: 24),
+                padding: EdgeInsets.only(bottom: 24 + bottomInset(context)),
                 children: [
                   MySalesView(orders: orders, shrinkWrap: true),
                   Padding(
@@ -716,7 +716,12 @@ class _ShiftWorkersScreenState extends State<ShiftWorkersScreen> {
               onRefresh: _load,
               child: ReadableWidth(
                 child: ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    16,
+                    16,
+                    16 + bottomInset(context),
+                  ),
                   children: [
                     if (open.isNotEmpty)
                       Padding(

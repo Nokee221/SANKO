@@ -373,6 +373,48 @@ void main() {
 
   // Uzak telefon, dugo ime, lokal sa više konobara i kuhinjom: ime radnika je ranije
   // bilo istisnuto na jedno slovo po redu, a meni je ispadao sa ekrana.
+  // Android 15+ crta aplikaciju i ispod sistemske trake (48 px sa tri dugmeta).
+  testWidgets('zadnji radnik nije ispod sistemske trake', (tester) async {
+    late Database db;
+    late Repository repo;
+    await tester.runAsync(() async {
+      db = await openTestDb(isolate: false);
+      repo = _MultiWaiterRepo(db);
+      for (var i = 0; i < 9; i++) {
+        await repo.addWorker(name: 'Radnik $i', pin: '111$i');
+      }
+    });
+    addTearDown(() => tester.runAsync(db.close));
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 740);
+    const bars = FakeViewPadding(top: 40, bottom: 48);
+    tester.view.padding = bars;
+    tester.view.viewPadding = bars;
+
+    // Kao poslije tamnog početnog ekrana, koji traži svijetle ikone.
+    SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light);
+    await tester.pumpWidget(
+      SankoMaterialApp(
+        home: AdminScope(
+          data: repo,
+          child: const Scaffold(body: WorkersPage()),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pumpAndSettle();
+    expect(SystemChrome.latestStyle?.statusBarIconBrightness, Brightness.dark);
+    await tester.drag(find.text('Radnik 1'), const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getBottomLeft(find.text('Šef smjene').last).dy,
+      lessThan(740 - 48),
+    );
+  });
+
   for (final scale in [1.0, 1.3]) {
     testWidgets('Radnici na uskom telefonu, tekst $scale×', (tester) async {
       late Database db;

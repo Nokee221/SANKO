@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'config.dart';
@@ -22,8 +23,24 @@ class SankoMaterialApp extends StatelessWidget {
       supportedLocales: const [Locale('bs')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: sankoTheme(),
-      builder: isDevDb ? _devBanner : builder,
+      builder: _frame,
       home: UpdateFrame(child: home),
+    );
+  }
+
+  /// Tamne ikone sistemskih traka na svijetloj pozadini. Ekrani sa tamnim vrhom traže
+  /// svijetle; bez ovoga bi one ostale i poslije njih, nevidljive na svijetlom.
+  static final _systemBars = SystemUiOverlayStyle.dark.copyWith(
+    systemNavigationBarColor: SankoColors.paper,
+    systemNavigationBarIconBrightness: Brightness.dark,
+  );
+
+  Widget _frame(BuildContext context, Widget? child) {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _systemBars,
+      child: isDevDb
+          ? _devBanner(context, child)
+          : builder?.call(context, child) ?? child!,
     );
   }
 

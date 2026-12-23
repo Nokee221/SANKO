@@ -3,5 +3,5 @@
 /// SANKO_VERZIJA postavlja samo proba ažuriranja na DEV bazi.
 const appVersion = String.fromEnvironment(
   'SANKO_VERZIJA',
-  defaultValue: '1.1.0',
+  defaultValue: '1.1.1',
 );

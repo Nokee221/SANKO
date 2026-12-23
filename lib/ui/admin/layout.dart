@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../common.dart';
+
 /// Ispod ove širine ekrana admin panel se slaže u jednu kolonu, kao na telefonu.
 const compactWidth = 700.0;
 
@@ -9,5 +11,5 @@ bool isCompact(BuildContext context) =>
 
 /// Razmak sadržaja stranice od rubova ekrana.
 EdgeInsets pagePadding(BuildContext context) => isCompact(context)
-    ? const EdgeInsets.fromLTRB(16, 0, 16, 24)
-    : const EdgeInsets.fromLTRB(32, 0, 32, 32);
+    ? EdgeInsets.fromLTRB(16, 0, 16, 24 + bottomInset(context))
+    : EdgeInsets.fromLTRB(32, 0, 32, 32 + bottomInset(context));
