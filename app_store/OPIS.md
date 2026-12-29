@@ -52,7 +52,6 @@ ZA GAZDU
 • Mjesečni izvještaj, izvještaj po konobaru i prosjek prometa
 • Artikli, cijene i radnici na jednom mjestu; uvoz artikala iz Excela
 • Izvoz obračuna u PDF i izvještaja u Excel
-• Obavještenje na Telegram čim se smjena zaključi
 • Zaključivanje smjene na daljinu, ako je konobar zaboravi
 
 KAKO POČETI

@@ -77,7 +77,7 @@ Ovo je Appleova verzija Googleovog „Data safety”. Podaci su isti kao u polit
 | Contact Info → **Email Address** | e-mail naloga gazde |
 | Financial Info → **Other Financial Info** | promet, gotovina, kartice, rashod, prodajne i nabavne cijene |
 | Identifiers → **Device ID** | slučajna oznaka uređaja koju aplikacija napravi pri instalaciji |
-| Other Data → **Other Data Types** | artikli, stanje robe, smjene, narudžbe sa napomenama, stolovi, povezani Telegram razgovor |
+| Other Data → **Other Data Types** | artikli, stanje robe, smjene, narudžbe sa napomenama, stolovi |
 
 Za **svaku** od tih pet vrsta Apple postavlja ista tri pitanja:
 
